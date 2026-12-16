@@ -5,6 +5,7 @@ All profiles compile on the user's host, in a temporary directory. The engine do
 | Profile | Host | SDK/tools | Output |
 |---|---|---|---|
 | `dotnet-winforms` | Windows | .NET 8 SDK on PATH | C#, Windows Forms, engine-supplied project |
+| `dotnet-winui3` | Windows | SDK .NET 10, WinApp CLI ≥ 0.8, WinUI C# template, Windows App Runtime 2 | C#, WinUI 3, unpackaged |
 | `dotnet-console` | Windows/Linux/macOS | .NET 8 SDK on PATH | C#, console; explicit selection |
 | `cpp-win32` | Windows | MinGW-w64 `g++` on PATH, target compatible with the engine | Multiple `.cpp/.h` files, Unicode Win32, executable with statically linked GCC runtime |
 | `objc-cocoa` | macOS | Apple Clang/Xcode Command Line Tools and Cocoa SDK | Multiple `.mm/.h` files, ARC, native executable |
@@ -31,7 +32,7 @@ Compilation commands belong to the engine. C++/Cocoa receive the explicit list o
 
 All profiles request `--crexe-self-test` before starting the UI and run that test before accepting the cache. This test is produced by the model and does not replace independent tests. `--no-run` still compiles and tests. The approved revision records the effective profile and commands; caching, repairs, and export use that profile. Older responses containing only `files` keep the current profile.
 
-The ZIP includes sources, the manifest, scripts, and build files. For C++/Cocoa/GTK, publish recompiles a `CrexeApp-publish` executable; it does not create an installer, a GTK library package, a signature/notarization, or an `.app` bundle. In .NET, publish is runtime-dependent. Required system libraries and SDKs must be present on the destination; there is no promise of a universal binary or ready-to-use distribution between arbitrary machines.
+The ZIP includes sources, the manifest, scripts, and build files. For C++/Cocoa/GTK, publish recompiles a `<name>-publish` executable; it does not create an installer, a GTK library package, a signature/notarization, or an `.app` bundle. In .NET, publish is runtime-dependent. Required system libraries and SDKs must be present on the destination; there is no promise of a universal binary or ready-to-use distribution between arbitrary machines.
 
 ## Automated verification
 

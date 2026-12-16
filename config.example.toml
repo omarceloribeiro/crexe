@@ -1,5 +1,10 @@
 version = 1
 default_provider = "local"
+# Optional. Omit for platform defaults, "none" lets the model choose.
+# preferred_profile = "dotnet-console"
+
+# [prompts]
+# generate = "Build the following application. {{request}}"
 
 [execution]
 allowed_tools = ["dotnet", "rustc", "g++", "gcc", "clang++", "clang", "windres", "make", "pkg-config"]

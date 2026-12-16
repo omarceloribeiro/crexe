@@ -84,3 +84,7 @@ Shells e scripts de shell exigem `allow_shells = true` e inclusão explícita da
 Esse controle se aplica aos comandos iniciados pela engine. Compiladores, projetos, scripts e aplicativos continuam executando no host; a política não restringe seus próprios subprocessos ou acesso a arquivos/rede. Ainda não há retenção automática de revisões/diagnósticos. O autoteste gerado pelo modelo precisa de validação independente para servir como evidência funcional forte.
 
 No YAML, `allowNetwork` exige um booleano real; `false` continua sendo recusado por exigir isolamento indisponível. Políticas desconhecidas são rejeitadas. Timeouts exigem segundos inteiros positivos; `generate` pode reduzir o timeout por chamada do provider. Uma allowlist vazia para o OS bloqueia ferramentas, em vez de liberar qualquer comando. Estruturas inválidas de build/test/publish e templates pendentes nessas operações são recusados antes da geração.
+
+## Perfis de compilação e prompts
+
+Em **Perfis de compilação e SDKs**, escolha o perfil preferido, o padrão do sistema ou **Nenhum**. Valide o SDK e confirme a instalação quando necessário. Em **Prompts de geração**, edite ou restaure um texto e salve. Consulte o [inventário de prompts, precedência, SDKs e WinUI 3](GUIA_PROXIMA_PREVIA.md).

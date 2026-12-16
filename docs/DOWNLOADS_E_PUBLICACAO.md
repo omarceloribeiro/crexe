@@ -11,7 +11,7 @@ Não é contagem de pessoas únicas ou instalações. Não inclui checksums, ZIP
 ## Preparar a primeira publicação
 
 1. Validar e integrar a revisão escolhida na `main`, com o repositório ainda privado.
-2. Preparar tag e release em rascunho correspondentes ao código testado; anexar os três pacotes nativos e seus `.sha256`. Os pacotes de desenvolvimento atuais devem ser identificados como pré-release, sem prometer estabilidade.
+2. Preparar tag e release em rascunho correspondentes ao código testado; anexar os quatro pacotes nativos e seus `.sha256`. Os pacotes de desenvolvimento atuais devem ser identificados como pré-release, sem prometer estabilidade.
 3. Tornar o repositório público conforme a decisão do mantenedor e publicar a release.
 4. Conferir os seis URLs sem autenticação e verificar os hashes. O upload para Releases é independente dos artefatos temporários do Actions.
 5. Preencher `downloads.json` com tag, URL da release e os nomes reais dos assets. Plataformas sem pacote permanecem com ambos os campos `null`.
@@ -48,3 +48,7 @@ Testes: `npm --prefix src/site run check`. Cobrem respostas do GitHub e cache si
 - [Cloudflare: Pages Functions advanced mode](https://developers.cloudflare.com/pages/functions/advanced-mode/)
 - [Cloudflare: controle de invocações com _routes.json](https://developers.cloudflare.com/pages/functions/routing/)
 - [Cloudflare: Cache API](https://developers.cloudflare.com/workers/runtime-apis/cache/)
+
+## Troca de prévia
+
+Enquanto o release estiver em rascunho, mantenha os downloads públicos anteriores. Após a publicação, atualize juntos `version`, `releaseUrl`, `url` e `checksumUrl` dos quatro pacotes em `src/site/downloads.json`. Use `windows` para o ZIP x64, `linux` para o único tar.gz x64 (GLIBC 2.35+), `macos` para aarch64 e `macosIntel` para x86_64. Os dois valores nulos de Intel mantêm o botão indisponível na prévia antiga. Os totais de macOS somam os dois assets. Execute `npm --prefix src/site run check` e confira em PT e EN os oito links e os hashes dos quatro arquivos baixados.

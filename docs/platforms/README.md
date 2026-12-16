@@ -19,8 +19,8 @@ O núcleo compartilhado contém parsers, configuração, providers, plano de pro
 | Plataforma | Entrada implementada | Verificação de desktop |
 | --- | --- | --- |
 | Windows | CLI, botão com seletor e verbo **Gerar com CREXE** por usuário em `HKCU\Software\Classes\*\shell\CREXE.Generate` | Conferir Explorer e **Mostrar mais opções**, conteúdo do documento na janela, reinstalação e remoção |
-| macOS | CLI e botão **Selecionar arquivo e gerar programa…**, acessível por `configure.command` | Conferir seletor e abertura do documento em sessão gráfica; não há menu Finder declarado |
-| Linux | CLI e o mesmo botão com seletor, acessível por `configure.sh` | Conferir seletor e abertura na sessão/desktop escolhido; não há menu GNOME/Dolphin declarado |
+| macOS | CLI e botão **Selecionar arquivo e gerar programa…**, acessível por `configure.command` | Conferir seletor e abertura do documento em sessão gráfica; testar Serviços do Finder para receitas |
+| Linux | CLI e o mesmo botão com seletor, acessível por `configure.sh` | Conferir seletor e abertura na sessão/desktop escolhido; testar modelos XDG, Nautilus e Dolphin para receitas |
 
 O verbo Windows atende seleção única, preserva o aplicativo padrão dos arquivos comuns e usa a engine instalada. A remoção verifica propriedade antes de excluir seus registros. A janela fornece seleção e estado da operação sem salvar ou descartar mudanças pendentes nas configurações; o processo usa as escolhas ativas já salvas.
 

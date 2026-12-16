@@ -21,6 +21,7 @@ pub(crate) struct Limits {
     pub max_total_bytes: u64,
     pub max_depth: usize,
     pub max_ratio: u64,
+    named_payload: bool,
 }
 
 impl Limits {
@@ -31,6 +32,7 @@ impl Limits {
             max_file_bytes: 256 * 1024,
             max_total_bytes: 1024 * 1024,
             max_depth: 12,
+            named_payload: false,
             max_ratio: 200,
         }
     }
@@ -42,6 +44,7 @@ impl Limits {
             max_file_bytes: 128 * 1024 * 1024,
             max_total_bytes: 256 * 1024 * 1024,
             max_depth: 16,
+            named_payload: true,
             max_ratio: 200,
         }
     }
@@ -307,13 +310,29 @@ fn validate_extra(bytes: &[u8]) -> Result<()> {
     Ok(())
 }
 
+// A generated apphost and its siblings may carry a Unicode recipe stem.
+// The allowed exception is a single component under a bundle's app/ directory.
+// CREXP, metadata, source names and directory names keep their ASCII contract.
+pub(crate) fn portable_name(name: &str, bundle: bool) -> bool {
+    if name.is_ascii() {
+        return true;
+    }
+    if !bundle {
+        return false;
+    }
+    let mut parts = name.split('/');
+    matches!((parts.next(),parts.next(),parts.next(),parts.next(),parts.next()),
+        (Some("payload"),Some(target),Some("app"),Some(file),None)
+        if target.is_ascii() && file.chars().all(|c|c.is_alphanumeric()||" ._-".contains(c)))
+}
+
 fn validate_name(
     name: &str,
     limits: &Limits,
     names: &mut BTreeSet<String>,
     paths: &mut BTreeMap<String, (String, bool)>,
 ) -> Result<()> {
-    if !name.is_ascii() || name.contains('\\') || name.len() > 240 {
+    if !portable_name(name, limits.named_payload) || name.contains('\\') || name.len() > 240 {
         bail!("ZIP internal paths must be portable ASCII, use '/', and fit in 240 bytes: {name}");
     }
     let directory = name.ends_with('/');
@@ -323,12 +342,12 @@ fn validate_name(
     if parts.len() > limits.max_depth {
         bail!("ZIP directory depth limit exceeded: {name}");
     }
-    if !names.insert(normalized.to_ascii_lowercase()) {
+    if !names.insert(normalized.to_lowercase()) {
         bail!("Duplicate ZIP path: {name}");
     }
     for index in 0..parts.len() {
         let canonical = parts[..=index].join("/");
-        let key = canonical.to_ascii_lowercase();
+        let key = canonical.to_lowercase();
         let is_directory = index + 1 != parts.len() || directory;
         if let Some((existing, existing_directory)) = paths.get(&key) {
             if existing != &canonical || !existing_directory || !is_directory {
@@ -374,6 +393,23 @@ mod tests {
         assert_eq!(a.raw_sha256, format!("{:x}", Sha256::digest(&a.raw_bytes)));
         assert_eq!(a.content_sha256, b.content_sha256);
         assert_ne!(a.raw_sha256, b.raw_sha256);
+    }
+
+    #[test]
+    fn unicode_only_for_bundle_app_siblings() {
+        let name = "payload/windows-x64/app/Ação 42.exe";
+        assert!(portable_name(name, true));
+        assert!(!portable_name(name, false));
+        for invalid in [
+            "payload/armá/app/a",
+            "source/ação.cs",
+            "payload/windows-x64/app/dír/a",
+            "payload/windows-x64/app/ação%1",
+        ] {
+            assert!(!portable_name(invalid, true));
+        }
+        let collision = zip(&[(name, b"x"), ("payload/windows-x64/app/AÇÃO 42.exe", b"y")]);
+        assert!(from_bytes(collision, &Limits::bundle()).is_err());
     }
 
     #[test]

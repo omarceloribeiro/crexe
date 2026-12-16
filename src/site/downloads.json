@@ -13,6 +13,10 @@
     "macos": {
       "url": "https://github.com/omarceloribeiro/crexe/releases/download/v1.0.0-preview.1/crexe-1.0.0-dev.0078660-macos-aarch64.tar.gz",
       "checksumUrl": "https://github.com/omarceloribeiro/crexe/releases/download/v1.0.0-preview.1/crexe-1.0.0-dev.0078660-macos-aarch64.tar.gz.sha256"
+    },
+    "macosIntel": {
+      "url": null,
+      "checksumUrl": null
     }
   }
 }

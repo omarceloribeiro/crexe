@@ -76,6 +76,9 @@ fn keep_alive() -> String {
 pub(crate) struct FileConfig {
     pub version: u32,
     pub default_provider: String,
+    pub preferred_profile: Option<String>,
+    #[serde(default)]
+    pub prompts: super::prompts::Overrides,
     pub providers: BTreeMap<String, Provider>,
     #[serde(default)]
     pub execution: super::policy::Policy,
@@ -84,6 +87,8 @@ pub(crate) struct FileConfig {
 #[derive(Clone)]
 pub(crate) struct Settings {
     pub profile: String,
+    pub preferred_profile: Option<String>,
+    pub prompts: super::prompts::Overrides,
     pub provider: Provider,
     pub secret_names: Vec<String>,
     pub execution: super::policy::Policy,
@@ -92,11 +97,30 @@ pub(crate) struct Settings {
     pub from_file: bool,
 }
 
+impl FileConfig {
+    pub(crate) fn secret_names(&self) -> Vec<String> {
+        let mut secret_names = vec![
+            "OPENAI_API_KEY".into(),
+            "crexe_openai_api_key_env".into(),
+            "DEEPSEEK_API_KEY".into(),
+            "crexe_deepseek_api_key".into(),
+        ];
+        secret_names.extend(
+            self.providers
+                .values()
+                .filter_map(|p| p.api_key_env.clone()),
+        );
+        secret_names
+    }
+}
+
 impl Settings {
     pub fn draft(path: &Path, profile: &str, provider: &Provider) -> Self {
         Self {
             path: path.into(),
             profile: profile.into(),
+            preferred_profile: None,
+            prompts: Default::default(),
             provider: provider.clone(),
             secret_names: Vec::new(),
             secrets: BTreeMap::new(),
@@ -139,19 +163,9 @@ impl Settings {
             provider.model = model.to_owned();
         }
         provider.validate()?;
+        super::prompts::validate(&config.prompts, config.preferred_profile.as_deref())?;
         config.execution.validate()?;
-        let mut secret_names = vec![
-            "OPENAI_API_KEY".into(),
-            "crexe_openai_api_key_env".into(),
-            "DEEPSEEK_API_KEY".into(),
-            "crexe_deepseek_api_key".into(),
-        ];
-        secret_names.extend(
-            config
-                .providers
-                .values()
-                .filter_map(|p| p.api_key_env.clone()),
-        );
+        let mut secret_names = config.secret_names();
         let mut secrets = BTreeMap::new();
         if let Some(path) = env_file {
             let entries = dotenvy::from_path_iter(path)
@@ -166,6 +180,8 @@ impl Settings {
         }
         Ok(Self {
             profile,
+            preferred_profile: config.preferred_profile,
+            prompts: config.prompts,
             provider,
             secret_names,
             execution: config.execution,
@@ -217,6 +233,14 @@ impl Settings {
         let mut identity: serde_json::Value = serde_json::from_slice(&self.legacy_identity()?)?;
         for key in ["max_provider_requests", "max_output_tokens_total"] {
             identity["execution"].as_object_mut().unwrap().remove(key);
+        }
+        if !self.prompts.is_empty() || self.preferred_profile.is_some() {
+            use sha2::{Digest, Sha256};
+            let hash = Sha256::digest(serde_json::to_vec(&(
+                &self.prompts,
+                &self.preferred_profile,
+            ))?);
+            identity["customization"] = serde_json::json!(format!("{hash:x}"));
         }
         Ok(serde_json::to_vec(&identity)?)
     }
@@ -283,6 +307,7 @@ pub(crate) fn parse(contents: &str) -> Result<FileConfig> {
     for provider in config.providers.values() {
         provider.validate()?;
     }
+    super::prompts::validate(&config.prompts, config.preferred_profile.as_deref())?;
     config.execution.validate()?;
     Ok(config)
 }

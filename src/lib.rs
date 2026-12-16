@@ -35,8 +35,10 @@ mod preparation;
 mod presentation;
 mod profiles;
 mod project;
+mod prompts;
 mod reader;
 mod reader_desktop;
+mod sdk;
 mod secure_archive;
 
 const RUNTIME_VERSION: &str = env!("CARGO_PKG_VERSION");
@@ -97,6 +99,14 @@ enum Commands {
     },
     /// Edit a .crexe document in the built-in text editor; saving never generates
     Edit { file: PathBuf },
+    /// Reveal the installed engine in the system file manager
+    OpenInstallation,
+    /// Reveal the last approved project, without compiling or starting it
+    OpenCache {
+        file: PathBuf,
+        #[arg(long)]
+        cache_dir: Option<PathBuf>,
+    },
     /// Open native provider/model/API-key settings; import only stages changes for review
     Configure {
         #[arg(long)]
@@ -269,6 +279,14 @@ pub fn run() -> Result<()> {
             format_dispatch::require_text(file)?;
             edit::open(file)?;
         }
+        Commands::OpenInstallation | Commands::OpenCache { .. } => {
+            if let Err(e) = installation::open_folder(&cli.command) {
+                if cli.ui {
+                    presentation::show_error(&format!("{e:#}"));
+                }
+                return Err(e);
+            }
+        }
         Commands::Configure { import } => {
             configure::open(cli.config.as_deref(), import.as_deref())?
         }
@@ -363,6 +381,10 @@ fn doctor(cli: &Cli, check: bool) -> Result<()> {
     let profile = cli
         .profile
         .as_deref()
+        .or(settings
+            .preferred_profile
+            .as_deref()
+            .filter(|p| profiles::candidates().contains(p)))
         .unwrap_or_else(|| profiles::default_profile());
     let spec = profiles::resolve("doctor", "SDK verification only", Some(profile))?;
     let requirements = profiles::requirements(profile)?;
@@ -395,6 +417,12 @@ fn inspect(file: &Path, cli: &Cli) -> Result<()> {
     if format_dispatch::inspect(file)? {
         return Ok(());
     }
+    let settings = config::Settings::load(
+        cli.config.as_deref(),
+        cli.provider.as_deref(),
+        cli.model.as_deref(),
+        None,
+    )?;
     let raw = format::read(file)?;
     let (format, name, spec) = match format::parse(&raw, file)? {
         format::Document::Yaml(spec) => (
@@ -411,20 +439,23 @@ fn inspect(file: &Path, cli: &Cli) -> Result<()> {
             profile,
             format,
         } => {
-            let spec = profiles::resolve(
+            let mut spec = profiles::resolve(
                 &name,
                 &prompt,
-                cli.profile.as_deref().or(profile.as_deref()),
+                cli.profile.as_deref().or(profile.as_deref()).or(settings
+                    .preferred_profile
+                    .as_deref()
+                    .filter(|p| profiles::candidates().contains(p))),
+            )?;
+            profiles::name_outputs(
+                &mut spec,
+                file.file_stem()
+                    .and_then(|s| s.to_str())
+                    .context("Nome de receita inválido")?,
             )?;
             (format, name, spec)
         }
     };
-    let settings = config::Settings::load(
-        cli.config.as_deref(),
-        cli.provider.as_deref(),
-        cli.model.as_deref(),
-        None,
-    )?;
     let mut context = resolve_inputs(&spec, BTreeMap::new())?;
     let runtime = detect_runtime_vars();
     context.insert("OS".into(), runtime.os);

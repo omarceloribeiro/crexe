@@ -68,7 +68,19 @@ pub(crate) fn show_error(message: &str) {
     #[cfg(windows)]
     windows::show_error(message);
     #[cfg(not(windows))]
-    eprintln!("{message}");
+    {
+        eprintln!("{message}");
+        if cfg!(target_os = "macos")
+            || std::env::var_os("DISPLAY").is_some()
+            || std::env::var_os("WAYLAND_DISPLAY").is_some()
+        {
+            rfd::MessageDialog::new()
+                .set_title("CREXE")
+                .set_description(message)
+                .set_level(rfd::MessageLevel::Error)
+                .show();
+        }
+    }
 }
 
 pub(crate) fn confirm_edit_empty() -> anyhow::Result<bool> {
@@ -78,7 +90,7 @@ pub(crate) fn confirm_edit_empty() -> anyhow::Result<bool> {
     }
     #[cfg(not(windows))]
     {
-        Ok(false)
+        Ok(true)
     }
 }
 

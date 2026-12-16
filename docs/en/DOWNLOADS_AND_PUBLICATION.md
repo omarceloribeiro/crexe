@@ -11,7 +11,7 @@ This is not a count of unique people or installations. It excludes checksums, so
 ## Prepare the first publication
 
 1. Validate and merge the selected revision into `main` while the repository is still private.
-2. Prepare a tag and draft release corresponding to the tested code; upload the three native packages and their `.sha256` files. Current development packages should be identified as a prerelease, without claiming stability.
+2. Prepare a tag and draft release corresponding to the tested code; upload the four native packages and their `.sha256` files. Current development packages should be identified as a prerelease, without claiming stability.
 3. Make the repository public as decided by the maintainer and publish the release.
 4. Check the six URLs without authentication and verify hashes. Release uploads are independent of temporary Actions artifacts.
 5. Fill in `downloads.json` with the tag, release URL and actual asset filenames. Platforms without a package keep both fields `null`.
@@ -48,3 +48,7 @@ Tests: `npm --prefix src/site run check`. These cover mocked GitHub/cache respon
 - [Cloudflare: Pages Functions advanced mode](https://developers.cloudflare.com/pages/functions/advanced-mode/)
 - [Cloudflare: invocation routing with _routes.json](https://developers.cloudflare.com/pages/functions/routing/)
 - [Cloudflare: Cache API](https://developers.cloudflare.com/workers/runtime-apis/cache/)
+
+## Switching previews
+
+Keep the current public downloads while a release is in draft. After publication, update `version`, `releaseUrl` and all four `url` and `checksumUrl` pairs together in `src/site/downloads.json`. Map `windows` to the x64 ZIP, `linux` to one x64 tar.gz (GLIBC 2.35+), `macos` to aarch64 and `macosIntel` to x86_64. Two null values keep Intel unavailable on the previous preview. macOS counts include both assets. Run `npm --prefix src/site run check` and verify all eight links and four downloaded hashes in PT and EN.

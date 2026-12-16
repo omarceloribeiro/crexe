@@ -143,13 +143,46 @@ pub(crate) fn copy_tree(
             if *total > 2 * 1024 * 1024 * 1024 || files.len() >= 4096 {
                 bail!("Project exceeds cache limits");
             }
-            fs::copy(&path, &target)?;
+            copy_project_file(&path, &target)?;
             files.insert(relative_text, hash(&target)?);
         } else {
             bail!("Unsupported project file: {}", path.display());
         }
     }
     Ok(())
+}
+
+// Only change the attributes of our newly created working copy. Leave
+// downloads, older immutable revisions, streams and ACLs untouched.
+pub(crate) fn copy_project_file(from: &Path, to: &Path) -> Result<()> {
+    fs::copy(from, to).with_context(|| {
+        format!(
+            "Falha ao copiar {} para {}. Verifique espaço, permissão de escrita e arquivos em uso.",
+            from.display(),
+            to.display()
+        )
+    })?;
+    #[cfg(windows)]
+    {
+        let mut permissions = fs::metadata(to)?.permissions();
+        if permissions.readonly() {
+            #[allow(clippy::permissions_set_readonly_false)] // Windows only, new destination.
+            permissions.set_readonly(false);
+            fs::set_permissions(to, permissions)?;
+        }
+    }
+    Ok(())
+}
+
+pub(crate) fn check_writable(root: &Path) -> Result<()> {
+    super::paths::reject_links(root)?;
+    let probe = || -> std::io::Result<()> {
+        fs::create_dir_all(root)?;
+        let mut file = tempfile::NamedTempFile::new_in(root)?;
+        file.write_all(b"CREXE")?;
+        file.close()
+    };
+    probe().with_context(|| format!("Não foi possível gravar no cache {}. Verifique espaço, permissões do seu usuário e arquivos em uso. Preserve a pasta existente. Use --cache-dir com uma pasta pessoal gravável para testar.",root.display()))
 }
 
 pub(crate) fn hash(path: &Path) -> Result<String> {
@@ -169,6 +202,22 @@ pub(crate) fn hash(path: &Path) -> Result<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[cfg(windows)]
+    #[test]
+    fn readonly_project_is_editable_only_in_the_new_copy() {
+        let temp = tempfile::tempdir().unwrap();
+        let from = temp.path().join("old.csproj");
+        let to = temp.path().join("new.csproj");
+        fs::write(&from, "old").unwrap();
+        let mut p = fs::metadata(&from).unwrap().permissions();
+        p.set_readonly(true);
+        fs::set_permissions(&from, p).unwrap();
+        copy_project_file(&from, &to).unwrap();
+        fs::write(&to, "edited").unwrap();
+        assert!(fs::metadata(&from).unwrap().permissions().readonly());
+        assert_eq!(fs::read(&from).unwrap(), b"old");
+    }
+
     #[test]
     fn publishing_is_atomic_and_revisions_survive_temporary_cleanup() {
         let temp = tempfile::tempdir().unwrap();

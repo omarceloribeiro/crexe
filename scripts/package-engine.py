@@ -16,6 +16,7 @@ import tarfile
 import tempfile
 import zipfile
 from package_licenses import collect_notices
+from verify_native import verify_package
 from crexp_example import verified_example
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -47,7 +48,7 @@ def main():
         ['cargo', 'metadata', '--locked', '--format-version', '1', '--filter-platform', host],
         capture_output=True, text=True, encoding='utf-8').stdout)
     notices = collect_notices(metadata, host)
-    binary = ROOT / 'target/release' / ('crexe.exe' if os.name == 'nt' else 'crexe')
+    binary = Path(metadata['target_directory']) / 'release' / ('crexe.exe' if os.name == 'nt' else 'crexe')
     with tempfile.TemporaryDirectory(prefix='crexe-package-check-') as check:
         env = dict(os.environ, CREXE_HOME=str(Path(check) / 'home'), PATH='')
         info = command([str(binary), 'doctor'], env=env, capture_output=True, text=True, encoding='utf-8').stdout
@@ -79,17 +80,23 @@ def main():
             files['configure.cmd'] = (configure.encode(), 0o644)
             unassociate = '@echo off\r\nsetlocal\r\nset "CREXE_REMOVE_ENGINE=%LOCALAPPDATA%\\CREXE\\releases\\v1\\crexe.exe"\r\nif defined CREXE_HOME set "CREXE_REMOVE_ENGINE=%CREXE_HOME%\\releases\\v1\\crexe.exe"\r\nif not exist "%CREXE_REMOVE_ENGINE%" set "CREXE_REMOVE_ENGINE=%~dp0crexe.exe"\r\n"%CREXE_REMOVE_ENGINE%" unassociate\r\nexit /b %errorlevel%\r\n'
             files['unassociate.cmd'] = (unassociate.encode(), 0o644)
-            install_help = 'Execute install.cmd. Instala em %LOCALAPPDATA%\\CREXE\\releases\\v1, associa .crexe, .crexp e .crexb, registra Gerar com CREXE para um arquivo por vez e abre Configurações. No Windows 11, procure também Mostrar mais opções. O menu genérico preserva os aplicativos padrão dos documentos; arquivos .zip não são associados globalmente. Reinstalar preserva suas preferências. configure.cmd reabre a tela; unassociate.cmd remove as associações e o menu pertencentes a esta instalação. O Windows pode pedir para escolher o aplicativo padrão dessas extensões.'
+            install_help = 'Execute install.cmd. Use Novo → Arquivo CREXE no Explorer. No menu da receita estão Configurar CREXE e os atalhos de instalação e cache. Instala em %LOCALAPPDATA%\\CREXE\\releases\\v1, associa .crexe, .crexp e .crexb, registra Gerar com CREXE para um arquivo por vez e abre Configurações. No Windows 11, procure também Mostrar mais opções. O menu genérico preserva os aplicativos padrão dos documentos; arquivos .zip não são associados globalmente. Reinstalar preserva suas preferências. configure.cmd reabre a tela; unassociate.cmd remove as associações e o menu pertencentes a esta instalação. O Windows pode pedir para escolher o aplicativo padrão dessas extensões.'
         else:
             launcher = 'configure.command' if system == 'macos' else 'configure.sh'
             default_root = '$HOME/Library/Application Support/CREXE' if system == 'macos' else '${XDG_DATA_HOME:-$HOME/.local/share}/crexe'
             configure = f'#!/bin/sh\nset -eu\nscript_dir=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)\nengine="${{CREXE_HOME:-{default_root}}}/releases/v1/crexe"\nif [ ! -x "$engine" ]; then engine="$script_dir/crexe"; fi\nexec "$engine" configure "$@"\n'
             files[launcher] = (configure.encode(), 0o755)
-            install = f'#!/bin/sh\nset -eu\ncd -- "$(dirname -- "$0")"\n./crexe install\nexec ./{launcher}\n'
+            install = f'#!/bin/sh\nset -eu\ncd -- "$(dirname -- "$0")"\n./crexe install\n./crexe associate\nexec ./{launcher}\n'
             files['install.sh'] = (install.encode(), 0o755)
+            removal = '#!/bin/sh\nset -eu\ncd -- "$(dirname -- "$0")"\nexec ./crexe unassociate\n'
+            files['unassociate.command' if system == 'macos' else 'unassociate.sh'] = (removal.encode(), 0o755)
             if system == 'macos':
                 files['install.command'] = (install.encode(), 0o755)
-            install_help = f'Execute ./install.sh em uma sessão gráfica. Instala e abre Configurações; {launcher} reabre a tela. Sem desktop, use ./crexe install (não abre UI). Para Gerar com CREXE, use o botão Selecionar arquivo e gerar programa… na janela. Esta prévia não registra menu do Finder ou do gerenciador Linux; associações gráficas de .crexe/.crexp/.crexb continuam indisponíveis neste OS. Use a CLI para receitas, pacotes e bundles.'
+            install_help = f'Execute ./install.sh em uma sessão gráfica para instalar a engine, integrar .crexe e configurar. {launcher} reabre a tela. Em ambiente sem desktop, use ./crexe install. Para remover as integrações, execute ./crexe unassociate. Pacotes e bundles continuam disponíveis pela CLI.'
+            if system == 'macos':
+                install_help += ' Use macOS 13 ou posterior e escolha x86_64 para Intel ou aarch64 para Apple Silicon. Abra install.command. No Finder, selecione uma pasta e use Serviços → Novo arquivo CREXE. Pode ser necessário ativar Serviços ou escolher Abrir com. Esta prévia não tem assinatura Developer ID nem notarização.'
+            else:
+                install_help += ' Linux x86_64 com GLIBC 2.35 ou posterior. Procure Arquivo CREXE em Novo documento do Nautilus ou Criar novo no Dolphin. Use os menus Scripts ou Ações para a receita.'
         invocation = '.\\crexe.exe' if system == 'windows' else './crexe'
         readme = f'''# CREXE — snapshot de desenvolvimento
 
@@ -101,7 +108,7 @@ Este pacote serve para validação. Não é uma release estável ou um instalado
 A engine compilada não precisa de Rust, Python, Docker ou WSL para executar.
 Para gerar programas, prepare o provider e o SDK do perfil:
 - Ollama local com gemma4:12b é o default. OpenAI e DeepSeek podem ser selecionados em Configurações, com API key no cofre. A engine não baixa modelos nem troca automaticamente de provider.
-- Windows: .NET 8 SDK no PATH para Windows Forms, ou MinGW-w64 g++ para --profile cpp-win32.
+- Windows: .NET 8 SDK para Windows Forms, MinGW-w64 para cpp-win32 ou .NET 10, WinApp CLI e Windows App Runtime 2 para dotnet-winui3.
 - macOS: Apple Clang/SDK Cocoa; perfil experimental objc-cocoa.
 - Linux: GCC, Make, pkg-config e GTK3 development; perfil experimental c-gtk.
 
@@ -289,8 +296,8 @@ textual recipe. The original bundle stays unchanged. Hashes verify integrity, no
 authorship; signatures are unsupported. App data is separate from cached payloads.
 Run only trusted bundles: programs execute on the host without a sandbox.
 
-Windows install/associate registers .crexe, .crexp, and .crexb for double-click
-opening, without globally associating .zip. macOS/Linux use the CLI in this preview.
+Windows registers .crexe, .crexp and .crexb without globally associating .zip.
+macOS and Linux register .crexe. Use the CLI for packages and bundles there.
 Generate with CREXE rejects all three recipe/package/bundle extensions. For ordinary
 documents that feature uses only the extension to plan a reader; it does not send
 the document's name, path, contents, or metadata to the model. This differs from
@@ -349,6 +356,7 @@ third-party and provider terms. See LEIA-ME.md for the complete installation gui
             if digest((unpacked / name / path).read_bytes()) != digest(data):
                 raise SystemExit('Extracted package hash mismatch.')
         extracted = unpacked / name / binary.name
+        verify_package(unpacked / name, system, arch)
         command([str(extracted), '--version'], env=env)
         command([str(extracted), 'doctor'], env=env, capture_output=True)
         command([str(extracted), 'inspect', str(unpacked / name / 'examples/calculadora.crexe')], env=env, capture_output=True)

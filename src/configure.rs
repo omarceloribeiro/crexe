@@ -39,7 +39,9 @@ pub(crate) fn open(path: Option<&Path>, import: Option<&Path>) -> Result<()> {
         cc.egui_ctx.set_theme(egui::Theme::Light);
         Ok(Box::new(Window { editor, key: String::new(), remove_key: false, models: Vec::new(), import_path: String::new(),
             status: if imported { "TOML importado para revisão. Clique em Salvar para aplicar.".into() } else { String::new() },
-            pending: None, reader: super::reader_desktop::Controller::default() }))
+            pending: None,
+            prompt_key: "generate",
+            sdk_states: Default::default(), reader: super::reader_desktop::Controller::default() }))
     })).map_err(|_| anyhow::anyhow!("Não foi possível abrir a tela de configuração. Verifique se há uma sessão gráfica disponível."))
 }
 
@@ -47,6 +49,7 @@ enum Reply {
     Saved(Editor, String),
     Models(Vec<String>),
     Loaded(Editor),
+    Sdk(&'static str, String),
 }
 struct Window {
     editor: Editor,
@@ -55,6 +58,8 @@ struct Window {
     models: Vec<String>,
     import_path: String,
     status: String,
+    prompt_key: &'static str,
+    sdk_states: std::collections::BTreeMap<&'static str, String>,
     pending: Option<mpsc::Receiver<Result<Reply>>>,
     reader: super::reader_desktop::Controller,
 }
@@ -79,6 +84,178 @@ impl Window {
             ctx.request_repaint();
         });
     }
+    fn prompts_ui(&mut self, ui: &mut egui::Ui) {
+        use crate::prompts::CATALOG;
+        egui::ComboBox::from_label("Prompt")
+            .selected_text(self.prompt_key)
+            .show_ui(ui, |ui| {
+                for t in CATALOG {
+                    let label = if self.editor.prompts.contains_key(t.key) {
+                        format!("{} •", t.key)
+                    } else {
+                        t.key.into()
+                    };
+                    ui.selectable_value(&mut self.prompt_key, t.key, label);
+                }
+            });
+        let t = CATALOG.iter().find(|t| t.key == self.prompt_key).unwrap();
+        let mut body = self
+            .editor
+            .prompts
+            .get(t.key)
+            .cloned()
+            .unwrap_or_else(|| t.default.to_string());
+        ui.small("Mantenha os marcadores {{…}} do padrão. {{contract}} inclui regras fixas. O modelo recebe este texto. Não inclua chaves nem outros segredos.");
+        let id = egui::Id::new(("prompt", t.key));
+        let replaced =
+            ui.is_enabled() && crate::edit::replace_accessible_text(ui.ctx(), id, &mut body);
+        let response = ui.add(
+            egui::TextEdit::multiline(&mut body)
+                .id(id)
+                .desired_width(f32::INFINITY)
+                .desired_rows(6),
+        );
+        if response.changed() || replaced {
+            if body == t.default {
+                self.editor.prompts.remove(t.key);
+            } else {
+                self.editor.prompts.insert(t.key.into(), body);
+            }
+        }
+        ui.horizontal_wrapped(|ui| {
+            if ui.button("Restaurar este prompt").clicked() {
+                self.editor.prompts.remove(t.key);
+            }
+            if ui.button("Restaurar todos").clicked() {
+                self.editor.prompts.clear();
+            }
+        });
+        if let Err(e) = crate::prompts::validate(&self.editor.prompts, None) {
+            ui.colored_label(ui.visuals().error_fg_color, e.to_string());
+        }
+        ui.small("Clique em Salvar para aplicar.");
+    }
+
+    fn profiles_ui(&mut self, ui: &mut egui::Ui) {
+        let preferred = &mut self.editor.preferred_profile;
+        let label = match preferred.as_deref() {
+            None => "Padrão do sistema",
+            Some("none") => "Nenhum — o modelo escolhe",
+            Some(p) => p,
+        };
+        egui::ComboBox::from_label("Perfil preferencial")
+            .selected_text(label)
+            .show_ui(ui, |ui| {
+                ui.selectable_value(preferred, None, "Padrão do sistema");
+                ui.selectable_value(preferred, Some("none".into()), "Nenhum — o modelo escolhe");
+                for &p in crate::profiles::candidates() {
+                    ui.selectable_value(preferred, Some(p.into()), p);
+                }
+            });
+        ui.small("Você pode descrever a tecnologia na receita. Um perfil explícito na receita ou na linha de comando tem prioridade. Clique em Salvar para aplicar.");
+        #[cfg(windows)]
+        {
+            let tools = &mut self.editor.execution.allowed_tools;
+            let mut enabled = tools.iter().any(|s| s == "winapp");
+            if ui
+                .checkbox(
+                    &mut enabled,
+                    "Autorizar WinApp CLI nas ferramentas de execução (WinUI 3)",
+                )
+                .changed()
+            {
+                if enabled {
+                    tools.push("winapp".into());
+                } else {
+                    tools.retain(|s| s != "winapp");
+                }
+                self.sdk_states.remove("dotnet-winui3");
+            }
+        }
+        ui.small("Validar compila um exemplo local, sem IA. Algumas dependências vêm do NuGet. Instalar sempre pede confirmação.");
+        for &profile in crate::profiles::candidates() {
+            ui.separator();
+            ui.horizontal_wrapped(|ui| {
+                ui.strong(profile);
+                if ui.button("Validar").clicked() {
+                    self.sdk_job(ui.ctx(), profile, false);
+                }
+                if ui.button("Instalar…").clicked() {
+                    self.confirm_install(ui.ctx(), profile);
+                }
+            });
+            if let Ok(r) = crate::profiles::requirements(profile) {
+                ui.small(r.sdk);
+            }
+            if profile == "dotnet-winui3" {
+                ui.hyperlink_to(
+                    "Instalador do Windows App Runtime 2",
+                    "https://learn.microsoft.com/windows/apps/windows-app-sdk/downloads",
+                );
+            }
+            ui.label(
+                self.sdk_states
+                    .get(profile)
+                    .map_or("Não validado", String::as_str),
+            );
+        }
+    }
+
+    fn confirm_install(&mut self, ctx: &egui::Context, profile: &'static str) {
+        let hint = crate::sdk::installation_hint(profile);
+        let agreements = if cfg!(windows) {
+            " Ao continuar com o WinGet, você aceita os termos da fonte e dos pacotes indicados."
+        } else {
+            ""
+        };
+        let confirm = rfd::MessageDialog::new()
+            .set_title(format!("Instalar · {profile}"))
+            .set_description(format!("{hint}\n\nPode ser necessário baixar componentes ou autorizar alterações no sistema.{agreements}\nContinuar?"))
+            .set_buttons(rfd::MessageButtons::YesNo)
+            .show();
+        if confirm != rfd::MessageDialogResult::Yes {
+            self.sdk_states
+                .insert(profile, "Instalação cancelada.".into());
+        } else if !cfg!(windows) && profile.starts_with("dotnet-") {
+            ctx.open_url(egui::OpenUrl::new_tab(
+                "https://dotnet.microsoft.com/download/dotnet/8.0",
+            ));
+            self.sdk_states.insert(
+                profile,
+                "Conclua o instalador oficial do SDK 8. Depois reabra o CREXE e valide.".into(),
+            );
+        } else {
+            self.sdk_job(ctx, profile, true);
+        }
+    }
+
+    fn sdk_job(&mut self, ctx: &egui::Context, profile: &'static str, install: bool) {
+        let editor = self.editor.clone();
+        self.sdk_states.insert(
+            profile,
+            if install {
+                "Instalando…"
+            } else {
+                "Compilando e testando…"
+            }
+            .into(),
+        );
+        self.work(ctx, move || {
+            let settings = editor.sdk_settings()?;
+            let status = if install {
+                crate::sdk::install(profile, &settings).unwrap_or_else(|e| {
+                    format!(
+                        "Instalação não confirmada. {}",
+                        crate::truncate(&format!("{e:#}"), 650)
+                    )
+                })
+            } else {
+                crate::sdk::status(crate::sdk::validate(profile, &settings))
+            };
+            Ok(Reply::Sdk(profile, status))
+        });
+    }
+
     fn clear_key(&mut self) {
         self.key.clear();
         self.remove_key = false;
@@ -104,6 +281,10 @@ impl eframe::App for Window {
                                 models.len()
                             );
                             self.models = models;
+                        }
+                        Ok(Reply::Sdk(profile, message)) => {
+                            self.status = format!("{profile} · {message}");
+                            self.sdk_states.insert(profile, message);
                         }
                         Ok(Reply::Loaded(editor)) => {
                             self.editor = editor;
@@ -190,6 +371,8 @@ impl eframe::App for Window {
                 }
                 ui.small("Consulta a lista de modelos; não gera código nem consome tokens de geração.");
                 ui.add_space(10.0);
+                ui.collapsing("Perfis de compilação e SDKs", |ui| self.profiles_ui(ui));
+                ui.collapsing("Prompts de geração", |ui| self.prompts_ui(ui));
                 ui.collapsing("Avançado", |ui| {
                     let mut limited = self.editor.execution.max_output_tokens_total.is_some();
                     if ui.checkbox(&mut limited, "Limitar total de tokens de saída").changed() {

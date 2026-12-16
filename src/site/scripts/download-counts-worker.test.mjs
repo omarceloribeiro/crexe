@@ -356,3 +356,13 @@ test('HEAD has no body; writes are rejected; static requests pass through unchan
   assert.equal(staticResponse.headers.get('x-static'), 'yes');
   assert.equal(app.assetRequests.at(-1).headers.get('x-test'), 'static');
 });
+
+test('both Apple architectures count once under macOS', async () => {
+  const catalog = manifest();
+  const url = root + 'download/v1.0.0/crexe-macos-x86_64.tar.gz';
+  catalog.platforms.macosIntel = { url, checksumUrl: url + '.sha256' };
+  const response = await harness({ catalog }).request();
+  const counts = await response.json();
+  assert.equal(counts.platforms.macos, 25);
+  assert.equal(counts.total, 46);
+});

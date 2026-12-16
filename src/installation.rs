@@ -4,8 +4,58 @@ use std::{
     path::{Path, PathBuf},
 };
 
+#[cfg(unix)]
+mod unix;
 #[cfg(windows)]
 mod windows;
+
+pub(crate) fn folder(command: &super::Commands) -> Result<PathBuf> {
+    if let super::Commands::OpenCache { file, cache_dir } = command {
+        if !file
+            .extension()
+            .is_some_and(|e| e.eq_ignore_ascii_case("crexe"))
+        {
+            bail!("Selecione uma receita .crexe.");
+        }
+        super::format_dispatch::require_text(file)?;
+        let root = match cache_dir {
+            Some(dir) => std::path::absolute(dir)?,
+            None => super::default_cache_root()?,
+        };
+        let history = super::history::History::new(&root, file)?;
+        if history.conflict()? {
+            bail!("A última compilação pertence a uma receita diferente com o mesmo nome em outra pasta. Abra essa receita ou confirme a atualização antes de acessar o projeto.");
+        }
+        let baseline = history.load()?.context(
+            "Ainda não há compilação aprovada para esta receita. Abra a receita para gerar o programa primeiro.",
+        )?;
+        return Ok(baseline.revision);
+    }
+    let exe = executable()?;
+    if !exe.is_file() {
+        bail!("A engine ainda não foi instalada.");
+    }
+    Ok(exe.parent().unwrap().into())
+}
+
+pub(crate) fn open_folder(command: &super::Commands) -> Result<()> {
+    let dir = folder(command)?;
+    super::paths::reject_links(&dir)?;
+    #[cfg(windows)]
+    let manager = PathBuf::from(env::var_os("SystemRoot").context("SystemRoot ausente")?)
+        .join("explorer.exe");
+    #[cfg(target_os = "macos")]
+    let manager = "/usr/bin/open";
+    #[cfg(all(unix, not(target_os = "macos")))]
+    let manager = "/usr/bin/xdg-open";
+    #[cfg(windows)]
+    let dir = PathBuf::from(windows::executable_text(&dir)?);
+    std::process::Command::new(manager)
+        .arg(&dir)
+        .spawn()
+        .with_context(|| format!("Não foi possível abrir {}", dir.display()))?;
+    Ok(())
+}
 
 pub(crate) fn root() -> Result<PathBuf> {
     if env::var_os("CREXE_HOME").is_none() {
@@ -165,6 +215,9 @@ fn install_file(source: &Path, destination: &Path) -> Result<()> {
     }
     let mut staged = tempfile::NamedTempFile::new_in(parent)?;
     io::copy(&mut fs::File::open(source)?, staged.as_file_mut())?;
+    // The per-user Windows copy inherits the destination ACL. Never copy the
+    // download's read-only bit or secondary streams to the installed executable.
+    #[cfg(unix)]
     staged
         .as_file()
         .set_permissions(fs::metadata(source)?.permissions())?;
@@ -187,16 +240,13 @@ pub(crate) fn associate() -> Result<()> {
     {
         windows::associate(&exe)?;
     }
-    #[cfg(not(windows))]
-    {
-        bail!("Desktop association is currently implemented only on Windows");
-    }
+    #[cfg(unix)]
+    unix::associate(&exe)?;
     #[cfg(windows)]
     println!(
         "Associated .crexe, .crexp and .crexb with {} and added Gerar com CREXE for individual files. Windows may require choosing CREXE as the default app for these formats; other file defaults are unchanged.",
         exe.display()
     );
-    #[cfg(windows)]
     Ok(())
 }
 
@@ -207,10 +257,8 @@ pub(crate) fn unassociate() -> Result<()> {
         println!("Removed CREXE-owned association and Gerar com CREXE menu (other default apps preserved)");
         Ok(())
     }
-    #[cfg(not(windows))]
-    {
-        bail!("Desktop association is currently implemented only on Windows");
-    }
+    #[cfg(unix)]
+    unix::unassociate(&executable()?)
 }
 
 #[cfg(test)]
@@ -233,6 +281,25 @@ mod tests {
             None
         );
     }
+    #[cfg(windows)]
+    #[test]
+    fn install_copies_only_the_engine_data_stream() {
+        let temp = tempfile::tempdir().unwrap();
+        let source = temp.path().join("download.exe");
+        let mark = temp.path().join("download.exe:Zone.Identifier");
+        let installed = temp.path().join("installed.exe");
+        fs::write(&source, "engine").unwrap();
+        fs::write(&mark, "[ZoneTransfer]\r\nZoneId=3").unwrap();
+        let mut attr = fs::metadata(&source).unwrap().permissions();
+        attr.set_readonly(true);
+        fs::set_permissions(&source, attr).unwrap();
+        install_file(&source, &installed).unwrap();
+        assert!(!fs::metadata(&installed).unwrap().permissions().readonly());
+        assert!(fs::read(temp.path().join("installed.exe:Zone.Identifier")).is_err());
+        assert!(fs::read(&mark).is_ok());
+        fs::write(&installed, "new").unwrap();
+    }
+
     #[test]
     fn installation_replaces_bytes_and_is_idempotent() {
         let temp = tempfile::tempdir().unwrap();

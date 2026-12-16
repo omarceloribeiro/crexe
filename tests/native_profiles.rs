@@ -110,7 +110,10 @@ fn sources() -> (&'static str, Vec<serde_json::Value>) {
 #[test]
 #[ignore = "requires the native desktop SDK; enabled explicitly by platform CI"]
 fn native_profile_builds_multiple_sources_exports_rebuilds_and_publishes() {
-    let engine = env!("CARGO_BIN_EXE_crexe");
+    let override_engine = std::env::var("CREXE_TEST_ENGINE").ok();
+    let engine = override_engine
+        .as_deref()
+        .unwrap_or(env!("CARGO_BIN_EXE_crexe"));
     let temp = tempfile::tempdir().unwrap();
     let home = temp.path().join("engine");
     fs::create_dir(&home).unwrap();
@@ -213,9 +216,9 @@ fn native_profile_builds_multiple_sources_exports_rebuilds_and_publishes() {
     }
     success(script_test.current_dir(&extracted).checked_output());
     let app = if cfg!(windows) {
-        "CrexeApp.exe"
+        "app nativo.exe"
     } else {
-        "CrexeApp"
+        "app nativo"
     };
     success(
         Command::new(extracted.join(app))
@@ -233,9 +236,9 @@ fn native_profile_builds_multiple_sources_exports_rebuilds_and_publishes() {
             .checked_output(),
     );
     let artifact = if cfg!(windows) {
-        "CrexeApp-publish.exe"
+        "app nativo-publish.exe"
     } else {
-        "CrexeApp-publish"
+        "app nativo-publish"
     };
     assert!(Path::new(&published).join(artifact).is_file());
     success(

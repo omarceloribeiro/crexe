@@ -109,7 +109,8 @@ export function validateDownloads(manifest) {
     if (!manifest.version) throw new Error('A releaseUrl requires version.');
     requireGithubTag(release, manifest.version, 'releaseUrl', false);
   }
-  for (const platform of ['windows', 'linux', 'macos']) {
+  for (const platform of ['windows', 'linux', 'macos', 'macosIntel']) {
+    if (platform === 'macosIntel' && !Object.hasOwn(manifest.platforms, platform)) continue;
     const entry = manifest.platforms[platform];
     if (!entry || typeof entry !== 'object') throw new Error(`Missing platform ${platform}.`);
     if (entry.url === null && entry.checksumUrl === null) continue;
@@ -120,6 +121,9 @@ export function validateDownloads(manifest) {
     const checksum = requireHttps(entry.checksumUrl, `${platform}.checksumUrl`);
     requireGithubTag(url, manifest.version, `${platform}.url`, true);
     requireGithubTag(checksum, manifest.version, `${platform}.checksumUrl`, true);
+    if (platform === 'macosIntel' && (!url.pathname.endsWith('-macos-x86_64.tar.gz') || checksum.href !== url.href + '.sha256')) {
+      throw new Error('macosIntel requires an Intel archive and its matching checksum.');
+    }
   }
   return manifest;
 }
