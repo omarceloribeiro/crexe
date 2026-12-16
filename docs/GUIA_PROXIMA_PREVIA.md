@@ -1,6 +1,6 @@
-# CREXE na próxima prévia
+# CREXE v1.0.0-preview.2
 
-Este guia acompanha o código em revisão. Os downloads da prévia 1 ainda correspondem à versão anterior. Consulte o [plano](PLANO_PROXIMO_RELEASE.md) e os [testes e pendências](validation/2026-12-16-proximo-release.md).
+Baixe a [segunda prévia pública](https://github.com/omarceloribeiro/crexe/releases/tag/v1.0.0-preview.2) para o seu sistema. Consulte o [plano](PLANO_PROXIMO_RELEASE.md) e os [testes e pendências](validation/2026-12-16-proximo-release.md).
 
 ## Instalação e menus
 

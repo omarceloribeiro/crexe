@@ -1,6 +1,6 @@
 # Downloads da engine e publicação do site
 
-Estado: contador implementado; ativação pública depende da release e do deploy. [English](en/DOWNLOADS_AND_PUBLICATION.md).
+O catálogo e o contador acompanham a versão selecionada no site. [English](en/DOWNLOADS_AND_PUBLICATION.md).
 
 ## O que é contado
 
@@ -8,12 +8,12 @@ A landing mostra downloads dos arquivos de Windows, Linux e macOS da versão con
 
 Não é contagem de pessoas únicas ou instalações. Não inclui checksums, ZIP de fontes, exemplos, documentos, outras versões ou assets não anunciados. Não há contagem própria de cliques, cookie, identificador de visitante ou telemetria nova na engine. Não somar esse total com outra métrica de cliques do site, pois os eventos podem se sobrepor.
 
-## Preparar a primeira publicação
+## Publicar uma nova prévia
 
-1. Validar e integrar a revisão escolhida na `main`, com o repositório ainda privado.
+1. Validar e integrar a revisão escolhida na `main`.
 2. Preparar tag e release em rascunho correspondentes ao código testado; anexar os quatro pacotes nativos e seus `.sha256`. Os pacotes de desenvolvimento atuais devem ser identificados como pré-release, sem prometer estabilidade.
-3. Tornar o repositório público conforme a decisão do mantenedor e publicar a release.
-4. Conferir os seis URLs sem autenticação e verificar os hashes. O upload para Releases é independente dos artefatos temporários do Actions.
+3. Após a aprovação do mantenedor, publicar a prévia no GitHub.
+4. Conferir os oito links sem autenticação e verificar os hashes. O upload para Releases é independente dos artefatos temporários do Actions.
 5. Preencher `downloads.json` com tag, URL da release e os nomes reais dos assets. Plataformas sem pacote permanecem com ambos os campos `null`.
 6. Executar `npm --prefix src/site ci` e `npm --prefix src/site run check`, commitar a configuração e publicar o site.
 
