@@ -13,7 +13,7 @@ export function availablePackages(manifest) {
   if (typeof manifest?.version !== 'string' || !manifest.version.trim() || !httpsUrl(manifest.releaseUrl)) {
     return new Set();
   }
-  return new Set(platforms.filter((os) => {
+  return new Set([...platforms, 'macosIntel'].filter((os) => {
     const entry = manifest.platforms?.[os];
     return httpsUrl(entry?.url) && httpsUrl(entry?.checksumUrl);
   }));

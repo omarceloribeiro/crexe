@@ -52,6 +52,15 @@ pub(crate) fn resolve_tool(name: &str) -> Result<PathBuf> {
             }
         }
     }
+    // MSYS2 does not add UCRT64 to the system PATH. Only use its standard
+    // compiler for the host profile, never a directory supplied by a recipe.
+    #[cfg(windows)]
+    if name == "g++" && env::var_os("PATH").is_some_and(|path| !path.is_empty()) {
+        let compiler = PathBuf::from(r"C:\msys64\ucrt64\bin\g++.exe");
+        if compiler.is_file() {
+            return Ok(compiler);
+        }
+    }
     bail!("Required tool '{name}' was not found in PATH. Install/configure the toolchain for this profile.")
 }
 

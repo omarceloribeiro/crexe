@@ -12,7 +12,7 @@ const PREVIOUS: &str = "PreviousDefault";
 const GENERATE_VERB: &str = "*\\shell\\CREXE.Generate";
 const KEEP_VERB: &str = "*\\shell\\CREXE.GenerateAndKeep";
 const ASSOCIATIONS: [(&str, &str, &str, bool); 3] = [
-    (EXTENSION, PROG_ID, "Creative Executable", true),
+    (EXTENSION, PROG_ID, "Arquivo CREXE", true),
     (
         ".crexp",
         "CREXE.Package.v1",
@@ -74,7 +74,7 @@ fn notify_shell() {
     }
 }
 
-fn executable_text(exe: &Path) -> Result<String> {
+pub(super) fn executable_text(exe: &Path) -> Result<String> {
     use std::path::{Component, Prefix};
     let text = exe
         .to_str()
@@ -236,7 +236,46 @@ pub(super) fn associate(exe: &Path) -> Result<()> {
     Ok(())
 }
 
+const SHELL_NEW: &str = r".crexe\ShellNew";
+const SHELL_OWNER: &str = "CREXE.Owner";
+const ACTIONS: [(&str, &str, &str); 4] = [
+    (
+        r"SystemFileAssociations\.crexe\shell\CREXE.Configure",
+        "Configurar CREXE",
+        "configure",
+    ),
+    (
+        r"SystemFileAssociations\.exe\shell\CREXE.Configure",
+        "Configurar CREXE",
+        "configure",
+    ),
+    (
+        r"SystemFileAssociations\.crexe\shell\CREXE.Installation",
+        "Abrir pasta de instalação do CREXE",
+        "open-installation --ui",
+    ),
+    (
+        r"SystemFileAssociations\.crexe\shell\CREXE.Cache",
+        "Abrir pasta de cache do programa",
+        r#"open-cache --ui -- "%1""#,
+    ),
+];
+
+fn check_actions(classes: &RegKey, exe: &Path) -> Result<()> {
+    for (path, _, args) in ACTIONS {
+        if let Some(verb) = optional_key(classes, path)? {
+            let expected = format!("\"{}\" {args}", executable_text(exe)?);
+            let command = verb.open_subkey("command")?;
+            if !string(&command, "")?.is_some_and(|s| same_command(&s, &expected)) {
+                bail!("Outro programa controla o menu {path}. Nenhuma associação foi alterada.");
+            }
+        }
+    }
+    Ok(())
+}
+
 fn register(classes: &RegKey, exe: &Path) -> Result<()> {
+    check_actions(classes, exe)?;
     let command = open_command(exe)?;
     let generate = generate_command(exe)?;
     let keep = keep_command(exe)?;
@@ -293,6 +332,21 @@ fn register(classes: &RegKey, exe: &Path) -> Result<()> {
         )?;
         extension.set_value("", &prog_id)?;
     }
+    for (path, label, args) in ACTIONS {
+        let (verb, _) = classes.create_subkey(path)?;
+        verb.set_value("", &label)?;
+        verb.set_value("NeverDefault", &"")?;
+        verb.set_value("MultiSelectModel", &"Single")?;
+        verb.create_subkey("command")?
+            .0
+            .set_value("", &format!("\"{}\" {args}", executable_text(exe)?))?;
+    }
+    // A pre-existing ShellNew may belong to another editor.
+    if optional_key(classes, SHELL_NEW)?.is_none() {
+        let (new, _) = classes.create_subkey(SHELL_NEW)?;
+        new.set_value(SHELL_OWNER, &executable_text(exe)?)?;
+        new.set_value("NullFile", &"")?;
+    }
     let (generate_verb, _) = classes.create_subkey(GENERATE_VERB)?;
     generate_verb.set_value("", &"Gerar com CREXE")?;
     // A document is supplied explicitly, never made the default application for
@@ -321,6 +375,7 @@ pub(super) fn unassociate(exe: &Path) -> Result<()> {
 }
 
 fn check_unregister(classes: &RegKey, exe: &Path) -> Result<()> {
+    check_actions(classes, exe)?;
     let expected_open = open_command(exe)?;
     let expected_generate = generate_command(exe)?;
     let expected_keep = keep_command(exe)?;
@@ -392,6 +447,23 @@ fn unregister(classes: &RegKey, exe: &Path) -> Result<()> {
         // Only our verified ProgID; never delete extension keys or UserChoice.
         classes.delete_subkey_all(prog_id)?;
     }
+    for (path, _, _) in ACTIONS {
+        if optional_key(classes, path)?.is_some() {
+            classes.delete_subkey_all(path)?;
+        }
+    }
+    if let Some(new) = optional_key(classes, SHELL_NEW)? {
+        let owner = executable_text(exe)?;
+        if string(&new, SHELL_OWNER)?.is_some_and(|s| same_executable(&s, &owner)) {
+            if string(&new, "NullFile")?.as_deref() == Some("") {
+                new.delete_value("NullFile")?;
+            }
+            new.delete_value(SHELL_OWNER)?;
+            if new.enum_values().next().is_none() && new.enum_keys().next().is_none() {
+                classes.delete_subkey(SHELL_NEW)?;
+            }
+        }
+    }
     if optional_key(classes, GENERATE_VERB)?.is_some() {
         // Do not remove the shared *\\shell key or any neighbouring verb.
         classes.delete_subkey_all(GENERATE_VERB)?;
@@ -455,6 +527,41 @@ mod tests {
     impl Drop for RegistryFixture {
         fn drop(&mut self) {
             let _ = self.user.delete_subkey_all(&self.key_path);
+        }
+    }
+
+    #[test]
+    fn new_and_context_actions_are_idempotent_and_preserve_other_templates() {
+        let fixture = RegistryFixture::new();
+        let classes = &fixture.classes;
+        register(classes, &fixture.exe).unwrap();
+        register(classes, &fixture.exe).unwrap();
+        assert_eq!(
+            string(&classes.open_subkey(SHELL_NEW).unwrap(), "NullFile")
+                .unwrap()
+                .as_deref(),
+            Some("")
+        );
+        for (path, _, args) in ACTIONS {
+            let command = classes.open_subkey(format!(r"{path}\command")).unwrap();
+            assert_eq!(
+                string(&command, "").unwrap(),
+                Some(format!("\"{}\" {args}", fixture.exe.display()))
+            );
+        }
+        unregister(classes, &fixture.exe).unwrap();
+        assert!(optional_key(classes, SHELL_NEW).unwrap().is_none());
+        let other = classes.create_subkey(SHELL_NEW).unwrap().0;
+        other.set_value("FileName", &"foreign.template").unwrap();
+        register(classes, &fixture.exe).unwrap();
+        assert!(other.get_raw_value("NullFile").is_err());
+        unregister(classes, &fixture.exe).unwrap();
+        assert_eq!(
+            string(&other, "FileName").unwrap().as_deref(),
+            Some("foreign.template")
+        );
+        for (path, _, _) in ACTIONS {
+            assert!(optional_key(classes, path).unwrap().is_none());
         }
     }
 

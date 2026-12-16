@@ -99,7 +99,7 @@ fn exec_inner(
         original.map_or_else(|| Ok(path.clone()), |(_, source)| source.canonicalize())?;
     let raw = format::read(&path)?;
     if format::is_empty(&raw) {
-        if cli.ui && cfg!(windows) {
+        if cli.ui {
             if presentation::confirm_edit_empty()? {
                 edit::open(&path)?;
             }
@@ -118,6 +118,12 @@ fn exec_inner(
             &text_original
         }
     };
+    let named = !reader_mode
+        && original.kind == "crexe-text"
+        && document
+            .extension()
+            .is_some_and(|e| e.eq_ignore_ascii_case("crexe"));
+    let mut plaintext = false;
     let mut intent = None;
     let mut spec = match format::parse(&raw, &path)? {
         format::Document::Yaml(spec) => {
@@ -134,6 +140,7 @@ fn exec_inner(
             profile,
             format,
         } => {
+            plaintext = format == "plaintext";
             println!("Format: {format}; app: {name}");
             let selected = cli.profile.clone().or(profile);
             let spec = profiles::resolve(&name, &prompt, selected.as_deref())?;
@@ -229,20 +236,47 @@ fn exec_inner(
     };
     let old_cache = get_cache_state(&document, &legacy_identity, &spec, &inputs, cache_dir)?;
     let root = old_cache.root.parent().context("Invalid cache root")?;
-    let history = history::History::new(root, &document)?;
+    let history = history::History::for_document(
+        root,
+        &document,
+        named.then(|| format!("{:x}", Sha256::digest(raw.as_bytes()))),
+    )?;
+    if !fresh && !rebuild && history.conflict()? {
+        let message = "Já existe um programa com o mesmo nome, gerado em outra pasta com uma receita diferente. Continuar envia os fontes anteriores ao modelo configurado e atualiza o programa compartilhado. Para manter programas separados, cancele e renomeie esta receita.";
+        if !cli.ui {
+            bail!("{message} Use --rebuild para confirmar ou --fresh para recomeçar sem os fontes anteriores.");
+        }
+        if rfd::MessageDialog::new()
+            .set_title("CREXE — mesmo nome")
+            .set_description(message)
+            .set_buttons(rfd::MessageButtons::YesNo)
+            .show()
+            != rfd::MessageDialogResult::Yes
+        {
+            return Ok(());
+        }
+    }
     let mut baseline = if fresh {
         None
     } else {
         history
-            .load()
+            .migrate(plaintext.then_some(request.as_str()))
             .context("Não foi possível ler o baseline aprovado. Use --fresh para gerar sem ele")?
     };
-    let (_, user_prompt) = build_prompt(&spec, &target, &ctx)?;
-    if baseline.is_none() && !fresh {
+    let (_, mut user_prompt) = build_prompt(&spec, &target, &ctx)?;
+    if original.kind == "crexp-package" {
+        if let Some(overridden) = settings.prompts.get("crexp") {
+            user_prompt = user_prompt.replacen(crate::crexp::DEFAULT_INSTRUCTION, overridden, 1);
+        }
+    }
+    if baseline.is_none()
+        && !fresh
+        && settings.prompts.is_empty()
+        && settings.preferred_profile.is_none()
+    {
         baseline = adopt_legacy(
             &old_cache,
             &history,
-            &document,
             history::Metadata::new(
                 request.clone(),
                 None,
@@ -254,7 +288,11 @@ fn exec_inner(
     }
     if !rebuild && !fresh {
         if let Some(base) = &baseline {
-            if base.metadata.request == request && base.cached() {
+            let compatible = intent
+                .as_ref()
+                .and_then(|(_, _, fixed)| fixed.as_deref())
+                .is_none_or(|profile| profile == base.metadata.profile);
+            if compatible && base.metadata.request == request && base.cached() {
                 println!("Cache hit: skipping generate/build");
                 if reader_mode {
                     presentation::phase("Abrindo com leitor existente…");
@@ -295,15 +333,16 @@ fn exec_inner(
     if max_attempts == 0 {
         bail!("Local output-token budget exhausted; no provider request was made");
     }
+    cache::check_writable(root)?;
     settings.execution.max_provider_requests = max_attempts;
     let parent = baseline.as_ref().map(history::Baseline::id);
     let cache = entry(
         root,
-        &document,
+        &history,
         &request,
         parent.as_deref().unwrap_or("initial"),
     );
-    let _cache_lock = cache.lock()?;
+    let _cache_lock = cache.lock().with_context(||format!("Cache indisponível em {}. Verifique se outra geração está em andamento e se seu usuário pode gravar nesta pasta.",cache.root.display()))?;
     let workspace = tempfile::Builder::new().prefix("crexe-work-").tempdir()?;
     let workspace_path = workspace.path().canonicalize()?;
     println!("Workspace: {}", workspace_path.display());
@@ -320,36 +359,43 @@ fn exec_inner(
                 let current = get_path(&spec, &["engine_profile"])
                     .and_then(Value::as_str)
                     .unwrap_or_default();
-                if !allowed.iter().any(|p| p == current) {
+                if let Some(preferred) = settings
+                    .preferred_profile
+                    .as_deref()
+                    .filter(|p| allowed.iter().any(|a| a == p))
+                {
+                    spec = profiles::resolve(name, prompt, Some(preferred))?;
+                } else if !allowed.iter().any(|p| p == current) {
                     spec = profiles::resolve(name, prompt, Some(&allowed[0]))?;
                 }
             }
         }
         preflight(&spec, &target, &ctx, &workspace_path, &settings)?;
-        let (mut system, _) = build_prompt(&spec, &target, &ctx)?;
-        if !allowed.is_empty() {
-            let (name, prompt, _) = intent.as_ref().unwrap();
-            system = profiles::selection_prompt(
-                name,
-                prompt,
-                &allowed,
-                get_path(&spec, &["engine_profile"])
-                    .and_then(Value::as_str)
-                    .unwrap(),
-            )?;
-        }
-        let guidance = "\nWhen previous approved sources are supplied, evolve that application: preserve unrelated behavior, layout, tests and source code. A complete rewrite or a supported profile change is allowed when the new request requires it. The CURRENT REQUEST takes precedence over the PREVIOUS REQUEST. Return a FULL files[] snapshot, not a patch. Optional metadata: profile (chosen supported profile), change_kind (incremental or recreate), reason (short explanation; required for a profile change). A visual 3D effect does not automatically require OpenGL; choose according to actual requirements. Engine-owned project files supplied as context must not be returned in files[].";
-        system.push_str(guidance);
+        let custom = &settings.prompts;
+        let mut system = if let Some((name, _, _)) = &intent {
+            let profile = spec["engine_profile"]
+                .as_str()
+                .context("Missing intent profile")?;
+            if !allowed.is_empty() {
+                profiles::selection_prompt(name, &allowed, profile, &settings)?
+            } else {
+                prompts::profile(custom, profile, name)?
+            }
+        } else {
+            build_prompt(&spec, &target, &ctx)?.0
+        };
+        let guidance = prompts::render(custom, "guidance", &[])?;
+        system.push_str(&guidance);
         if reader_mode
             && get_path(&spec, &["engine_profile"])
                 .and_then(Value::as_str)
                 .is_some_and(|profile| profile.starts_with("dotnet-"))
         {
-            system.push_str("\nFor --crexe-reader-check, serialize an object with lowercase kind, content and truncated keys using System.Text.Json.JsonSerializer. Never construct JSON using string interpolation or manual escaping. Use new UTF8Encoding(false, true) to detect invalid UTF-8; Encoding.UTF8.GetString silently replaces invalid bytes and does not satisfy the contract. Invalid UTF-8 must produce hex even without NUL bytes. The headless self-test must assert actual preview/decoding logic, succeed for correct behavior, and run before GUI initialization. Preserve exact whitespace and Unicode in the unrendered check content.");
+            system.push_str(&prompts::render(custom, "reader-dotnet", &[])?);
             if get_path(&spec, &["engine_profile"]).and_then(Value::as_str)
                 == Some("dotnet-winforms")
             {
-                system.push_str("\nFor the Windows Forms reader UI, preserve visible line breaks and blank lines from both LF and CRLF documents. Keep the raw preview unchanged for --crexe-reader-check; normalize only the display string with rawContent.ReplaceLineEndings(Environment.NewLine) before assigning it to a TextBox. Use a read-only multiline control with a readable font, adequate contrast, word wrapping and vertical scrolling, filling the resizable content area. Keep display formatting separate from decoding and include headless self-test assertions for LF, CRLF and blank-line presentation without changing the raw check content.");
+                system.push_str(&prompts::render(custom, "reader-winforms", &[])?);
             }
         }
         let previous = baseline.as_ref().map(|b| b.metadata.prompt.as_str());
@@ -359,9 +405,17 @@ fn exec_inner(
             .transpose()?
             .unwrap_or_default();
         let request_prompt = if let Some(base) = &baseline {
-            format!("PREVIOUS REQUEST:\n{}\nPREVIOUS APPROVED SOURCE FILES (including read-only engine project files):\n{}\nCURRENT REQUEST:\n{user_prompt}", base.metadata.prompt, serde_json::to_string(&baseline_sources)?)
+            prompts::render(
+                custom,
+                "edit",
+                &[
+                    ("previous", &base.metadata.prompt),
+                    ("sources", &serde_json::to_string(&baseline_sources)?),
+                    ("request", &user_prompt),
+                ],
+            )?
         } else {
-            format!("CURRENT REQUEST:\n{user_prompt}")
+            prompts::render(custom, "generate", &[("request", &user_prompt)])?
         };
         presentation::phase(if baseline.is_some() {
             "Atualizando seu programa a partir do baseline…"
@@ -442,14 +496,21 @@ fn exec_inner(
             preflight(&spec, &target, &ctx, &workspace_path, &settings)?;
             let attempt_path = workspace_path.join(format!("attempt-{}", attempt + 1));
             fs::create_dir(&attempt_path)?;
-            profiles::validate_files(&spec, &generated.files)?;
+            let mut output_spec = spec.clone();
+            if !reader_mode && intent.is_some() {
+                let stem = document
+                    .file_stem()
+                    .and_then(|v| v.to_str())
+                    .context("Nome de receita inválido")?;
+                profiles::name_outputs(&mut output_spec, stem)?;
+            }
+            profiles::validate_files(&output_spec, &generated.files)?;
             apply_generated_files(&attempt_path, &generated.files, &ctx)?;
-            profiles::scaffold(&spec, &attempt_path)?;
+            profiles::scaffold(&output_spec, &attempt_path, &settings)?;
             if baseline
                 .as_ref()
-                .is_some_and(|base| base.metadata.profile == "dotnet-opengl")
-                && get_path(&spec, &["engine_profile"]).and_then(Value::as_str)
-                    == Some("dotnet-opengl")
+                .is_some_and(|base| base.metadata.profile == current_profile)
+                && matches!(current_profile, "dotnet-opengl" | "dotnet-winui3")
             {
                 if let Some(lock) = baseline_sources
                     .iter()
@@ -458,7 +519,8 @@ fn exec_inner(
                     fs::write(attempt_path.join("packages.lock.json"), &lock.content)?;
                 }
             }
-            let attempt_spec = profiles::materialize(&spec, &attempt_path, &generated.files, &ctx)?;
+            let attempt_spec =
+                profiles::materialize(&output_spec, &attempt_path, &generated.files, &ctx)?;
             let built = build(
                 &attempt_spec,
                 &target,
@@ -529,12 +591,21 @@ fn exec_inner(
                         attempt + 1,
                         max_attempts - 1
                     );
-                    let repair = format!("PREVIOUS REQUEST:\n{}\nCURRENT REQUEST:\n{user_prompt}\nCurrent complete source files and selected profile:\n{}\nCompiler/test diagnostics:\n{}\nCorrect the actual failure. Return the FULL corrected files[] snapshot, not a patch. Preserve requested behavior and tests. Do not change engine-owned commands or install global tools.", previous.unwrap_or("None"), serde_json::to_string(&generated)?, truncate(&diagnostics, 24000));
+                    let repair = prompts::render(
+                        custom,
+                        "repair",
+                        &[
+                            ("previous", previous.unwrap_or("None")),
+                            ("request", &user_prompt),
+                            ("sources", &serde_json::to_string(&generated)?),
+                            ("diagnostics", &truncate(&diagnostics, 24000)),
+                        ],
+                    )?;
                     if !allowed.is_empty() {
-                        let (name, prompt, _) = intent.as_ref().unwrap();
+                        let (name, _, _) = intent.as_ref().unwrap();
                         system =
-                            profiles::selection_prompt(name, prompt, &allowed, current_profile)?;
-                        system.push_str(guidance);
+                            profiles::selection_prompt(name, &allowed, current_profile, &settings)?;
+                        system.push_str(&guidance);
                     }
                     presentation::phase("Corrigindo erros de compilação…");
                     generated = generation.generate(&system, &repair)?;
@@ -576,7 +647,6 @@ fn exec_inner(
 fn adopt_legacy(
     old: &cache::Entry,
     history: &history::History,
-    document: &Path,
     mut metadata: history::Metadata,
 ) -> Result<Option<history::Baseline>> {
     if !old.root.is_dir() {
@@ -601,7 +671,7 @@ fn adopt_legacy(
     }
     let adoption = entry(
         old.root.parent().context("Invalid cache root")?,
-        document,
+        history,
         &metadata.request,
         "legacy-adoption",
     );
@@ -611,13 +681,10 @@ fn adopt_legacy(
     history.load()
 }
 
-fn entry(root: &Path, document: &Path, request: &str, parent: &str) -> cache::Entry {
+fn entry(root: &Path, history: &history::History, request: &str, parent: &str) -> cache::Entry {
     let fingerprint = format!(
         "{:x}",
-        Sha256::digest(format!(
-            "lineage-v1:{}:{request}:{parent}",
-            document.display()
-        ))
+        Sha256::digest(format!("lineage-v2:{}:{request}:{parent}", history.id()))
     );
     cache::Entry {
         root: root.join(&fingerprint),
@@ -662,7 +729,7 @@ fn preflight(
     profiles::preflight(spec, workspace, settings)
 }
 
-fn build(
+pub(crate) fn build(
     spec: &Value,
     target: &str,
     ctx: &BTreeMap<String, String>,
@@ -807,9 +874,7 @@ mod tests {
                 json!({}),
             )
         };
-        let base = adopt_legacy(&old, &history, &document, metadata())
-            .unwrap()
-            .unwrap();
+        let base = adopt_legacy(&old, &history, metadata()).unwrap().unwrap();
         assert_ne!(base.revision, previous);
         assert!(base.cached());
         assert_eq!(base.files().unwrap().len(), 1);
@@ -835,8 +900,6 @@ mod tests {
         assert!(history.load().is_err());
         // An unverified legacy cache is never adopted.
         fs::write(previous.join("main.rs"), "damaged").unwrap();
-        assert!(adopt_legacy(&old, &history, &document, metadata())
-            .unwrap()
-            .is_none());
+        assert!(adopt_legacy(&old, &history, metadata()).unwrap().is_none());
     }
 }

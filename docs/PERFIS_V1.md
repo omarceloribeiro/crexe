@@ -5,6 +5,7 @@ Todos compilam no host do usuário, em pasta temporária. A engine não instala 
 | Perfil | Host | SDK/ferramentas | Saída |
 |---|---|---|---|
 | `dotnet-winforms` | Windows | .NET 8 SDK no PATH | C#, Windows Forms, projeto fornecido pela engine |
+| `dotnet-winui3` | Windows | SDK .NET 10, WinApp CLI ≥ 0.8, WinUI C# template, Windows App Runtime 2 | C#, WinUI 3, unpackaged |
 | `dotnet-console` | Windows/Linux/macOS | .NET 8 SDK no PATH | C#, console; escolha explícita |
 | `cpp-win32` | Windows | MinGW-w64 `g++` no PATH, target compatível com a engine | Vários `.cpp/.h`, Win32 Unicode, executável com runtime GCC ligado estaticamente |
 | `objc-cocoa` | macOS | Apple Clang/Xcode Command Line Tools e SDK Cocoa | Vários `.mm/.h`, ARC, executável nativo |
@@ -31,7 +32,7 @@ Os comandos de compilação pertencem à engine. C++/Cocoa recebem a lista expl�
 
 Todos pedem `--crexe-self-test` antes de iniciar a UI e executam esse teste antes de aceitar o cache. Esse teste é produzido pelo modelo e não substitui testes independentes. `--no-run` ainda compila e testa. A revisão aprovada registra o perfil e comandos efetivos; cache, reparos e exportação usam esse perfil. Respostas antigas com apenas `files` mantêm o perfil corrente.
 
-O ZIP inclui fontes, manifesto, scripts e arquivos de build. Em C++/Cocoa/GTK, publish recompila um executável `CrexeApp-publish`; não cria instalador, pacote de bibliotecas GTK, assinatura/notarização ou bundle `.app`. No .NET, publish depende do runtime. Bibliotecas do sistema e SDKs necessários devem estar presentes no destino; não há promessa de binário universal ou distribuição pronta entre quaisquer máquinas.
+O ZIP inclui fontes, manifesto, scripts e arquivos de build. Em C++/Cocoa/GTK, publish recompila um executável `<nome>-publish`; não cria instalador, pacote de bibliotecas GTK, assinatura/notarização ou bundle `.app`. No .NET, publish depende do runtime. Bibliotecas do sistema e SDKs necessários devem estar presentes no destino; não há promessa de binário universal ou distribuição pronta entre quaisquer máquinas.
 
 ## Verificação automatizada
 

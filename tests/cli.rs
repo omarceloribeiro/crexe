@@ -29,7 +29,7 @@ fn document_revision(home: &Path) -> std::path::PathBuf {
 }
 
 #[test]
-fn incremental_context_preserves_sources_isolates_copies_and_recovers_explicitly() {
+fn incremental_context_reuses_copies_isolates_renames_and_recovers_explicitly() {
     let temp = tempfile::tempdir().unwrap();
     let provider = Provider::start();
     let home = temp.path().join("home");
@@ -87,6 +87,25 @@ fn incremental_context_preserves_sources_isolates_copies_and_recovers_explicitly
         .as_str()
         .unwrap()
         .contains("PREVIOUS APPROVED SOURCE FILES"));
+    let moved = temp.path().join("mais uma pasta/app.crexe");
+    fs::create_dir_all(moved.parent().unwrap()).unwrap();
+    fs::copy(&file, &moved).unwrap();
+    assert!(success(invoke(
+        Path::new(engine()),
+        temp.path(),
+        &home,
+        &moved,
+        true
+    ))
+    .contains("Cache hit"));
+    let approved = document_revision(&home);
+    spec["prompt"]["user_by_target"]["native"] = json!("WHITE");
+    fs::write(&moved, spec.to_string()).unwrap();
+    let conflict = invoke(Path::new(engine()), temp.path(), &home, &moved, true);
+    assert!(!conflict.status.success());
+    assert!(String::from_utf8_lossy(&conflict.stderr).contains("mesmo nome"));
+    assert_eq!(document_revision(&home), approved);
+    assert_eq!(provider.count.load(Ordering::SeqCst), 3);
     let copied = temp.path().join("copied.crexe");
     fs::copy(&file, &copied).unwrap();
     success(invoke(

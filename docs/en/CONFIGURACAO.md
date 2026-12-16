@@ -86,3 +86,7 @@ Shells and shell scripts require `allow_shells = true` and explicit inclusion of
 This control applies to commands started by the engine. Compilers, projects, scripts, and applications continue to run on the host; the policy does not restrict their own subprocesses or file/network access. Automatic revision/diagnostic retention management is not yet available. The model-generated self-test requires independent validation to serve as strong functional evidence.
 
 In YAML, `allowNetwork` requires a real boolean; `false` remains rejected because it requires unavailable isolation. Unknown policies are rejected. Timeouts require positive integer seconds; `generate` may reduce the provider's per-call timeout. An empty allowlist for the OS blocks tools instead of allowing any command. Invalid build/test/publish structures and unresolved templates in those operations are rejected before generation.
+
+## Build preferences and prompts
+
+In **Perfis de compilação e SDKs**, select a preferred profile, system default or **Nenhum** (model choice). Validate the SDK and confirm installation if needed. Explicit CLI and recipe profiles take priority. Enable WinApp CLI for WinUI 3. In **Prompts de geração**, edit text, keeping each placeholder exactly once, or restore defaults and save. See the [prompt inventory and installation guide](../GUIA_PROXIMA_PREVIA.md) (Portuguese).

@@ -46,7 +46,7 @@ let packagesAvailable = new Set();
 function chooseOs(os) {
   if (!['windows', 'macos', 'linux'].includes(os)) return;
   selectedOS = os;
-  const instructions = quickstartFor(os, packagesAvailable.has(os), english);
+  const instructions = quickstartFor(os, packagesAvailable.has(os) || (os === 'macos' && packagesAvailable.has('macosIntel')), english);
   document.querySelectorAll('[data-os]').forEach((button) => {
     button.setAttribute('aria-pressed', String(button.dataset.os === os));
   });

@@ -240,7 +240,7 @@ fn insert(
     executable: bool,
 ) -> Result<()> {
     paths::relative_file(name)?;
-    if !name.is_ascii() || name.contains('\\') {
+    if !secure_archive::portable_name(name, true) || name.contains('\\') {
         bail!("CREXB MVP requires portable ASCII archive paths: {name}");
     }
     if files
@@ -332,6 +332,21 @@ fn architecture(arch: &str) -> Result<&'static str> {
         _ => bail!("CREXB MVP supports only x64 and arm64"),
     }
 }
+fn executable_stem<'a>(executable: &'a str, os: &str) -> Result<&'a str> {
+    let stem = if os == "windows" {
+        executable
+            .strip_suffix(".exe")
+            .context("Invalid CREXB native executable extension")?
+    } else {
+        executable
+    };
+    if crate::profiles::artifact_name(stem) != stem || stem.contains(['/', '\\']) {
+        bail!("Unsupported CREXB launch contract; invalid executable name");
+    }
+    Ok(stem)
+}
+
+#[cfg(test)]
 fn native_name(os: &str) -> &'static str {
     if os == "windows" {
         "CrexeApp.exe"
@@ -370,7 +385,14 @@ pub(crate) fn create(recipe: &Path, accepted: &Baseline, output: &Path) -> Resul
     }
     let target_id = format!("{}-{arch}", project.os);
     let payload_root = format!("payload/{target_id}/app");
-    let executable = native_name(&project.os);
+    let run = &project.commands["run"][0][0];
+    let executable = if project.profile.starts_with("dotnet-") {
+        run.strip_prefix("build/")
+            .context("Invalid apphost location")?
+    } else {
+        run.as_str()
+    };
+    executable_stem(executable, &project.os)?;
     let from = if project.profile.starts_with("dotnet-") {
         format!("build/{executable}")
     } else {
@@ -742,8 +764,28 @@ fn checked_archive(archive: Archive) -> Result<Checked> {
         bail!("Unsupported CREXB runtime contract");
     }
     let launch: Launch = json_file(&archive, &target.launch_manifest)?;
+    let executable = launch
+        .entrypoint
+        .strip_prefix(&format!("{}/", target.payload_root))
+        .context("Unsupported CREXB launch contract; unexpected entrypoint location")?;
+    let stem = executable_stem(executable, &target.os)?;
+    for name in archive.files.keys().filter(|name| !name.is_ascii()) {
+        let file = name
+            .strip_prefix(&format!("{}/", target.payload_root))
+            .context("Invalid Unicode payload location")?;
+        if file != executable
+            && !(runtime.profile.starts_with("dotnet-")
+                && file.strip_prefix(stem).is_some_and(|suffix| {
+                    matches!(
+                        suffix,
+                        ".dll" | ".deps.json" | ".runtimeconfig.json" | ".pdb"
+                    )
+                }))
+        {
+            bail!("Invalid named artifact in CREXB payload");
+        }
+    }
     if launch.schema_version != 1
-        || launch.entrypoint != format!("{}/{}", target.payload_root, native_name(&target.os))
         || !launch.arguments.is_empty()
         || launch.working_directory != "data"
     {
@@ -807,11 +849,8 @@ fn checked_archive(archive: Archive) -> Result<Checked> {
         }
     }
     if runtime.profile.starts_with("dotnet-") {
-        for file in [
-            "CrexeApp.dll",
-            "CrexeApp.deps.json",
-            "CrexeApp.runtimeconfig.json",
-        ] {
+        for suffix in ["dll", "deps.json", "runtimeconfig.json"] {
+            let file = format!("{stem}.{suffix}");
             if !archive
                 .files
                 .contains_key(&format!("{}/{file}", target.payload_root))

@@ -70,7 +70,8 @@ function readManifest(input) {
   const releaseUrl = disabled ? null : exactGithubUrl(input.releaseUrl, `${RELEASE_ROOT}tag/${tag}`);
   const platforms = {};
   const seen = new Set();
-  for (const platform of PLATFORMS) {
+  for (const platform of [...PLATFORMS, 'macosIntel']) {
+    if (platform === 'macosIntel' && !Object.hasOwn(input.platforms, platform)) continue;
     const entry = input.platforms[platform];
     if (!entry || typeof entry !== 'object') throw new Error('Missing platform.');
     if (entry.url === null && entry.checksumUrl === null) {
@@ -172,6 +173,8 @@ async function queryCounts(manifest, fetcher, now, timeoutMs) {
       const entry = manifest.platforms[platform];
       if (entry) data.platforms[platform] = found.get(entry.url);
     }
+    const intel = manifest.platforms.macosIntel;
+    if (intel) data.platforms.macos = (data.platforms.macos ?? 0) + found.get(intel.url);
     data.total = [...found.values()].reduce((sum, count) => sum + count, 0);
     if (!Number.isSafeInteger(data.total)) throw new CountsError('assets-mismatch');
     data.updatedAt = new Date(now()).toISOString();

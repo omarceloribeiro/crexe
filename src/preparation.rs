@@ -33,15 +33,7 @@ impl Session {
             use std::os::unix::fs::PermissionsExt;
             fs::set_permissions(&root, fs::Permissions::from_mode(0o700))?;
         }
-        let file = file
-            .canonicalize()
-            .context("Cannot resolve the .crexe document")?;
-        let path = file.to_string_lossy();
-        let path = if cfg!(windows) {
-            path.to_lowercase()
-        } else {
-            path.into_owned()
-        };
+        let path = super::history::document_key(file)?;
         let id = format!(
             "{:x}",
             Sha256::digest(format!("{}:{path}", root.canonicalize()?.display()))

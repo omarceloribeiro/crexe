@@ -4,6 +4,7 @@ use serde_json::json;
 use serde_yaml::Value;
 
 mod native;
+mod winui;
 
 pub(crate) fn default_profile() -> &'static str {
     if cfg!(windows) {
@@ -35,6 +36,11 @@ pub(crate) fn requirements(profile: &str) -> Result<Requirements> {
     let (language, tools, sdk): (_, &[_], _) = match profile {
         "dotnet-winforms" => ("C#", &["dotnet"], ".NET 8 SDK / Windows Forms"),
         "dotnet-console" => ("C#", &["dotnet"], ".NET 8 SDK"),
+        "dotnet-winui3" => (
+            "C# / WinUI 3",
+            &["dotnet", "winapp"],
+            ".NET 10 SDK, WinApp CLI 0.8+, modelo WinUI da Microsoft e Windows App Runtime 2",
+        ),
         "dotnet-opengl" => (
             "C# / OpenGL",
             &["dotnet"],
@@ -84,35 +90,42 @@ pub(crate) fn resolve(name: &str, prompt: &str, requested: Option<&str>) -> Resu
     }
     if !matches!(
         profile,
-        "dotnet-winforms" | "dotnet-console" | "dotnet-opengl"
+        "dotnet-winforms" | "dotnet-console" | "dotnet-opengl" | "dotnet-winui3"
     ) {
-        bail!("Unknown intent profile '{profile}'; available: dotnet-winforms, dotnet-console, dotnet-opengl, cpp-win32, objc-cocoa, objc-cocoa-opengl, c-gtk, c-gtk-opengl");
+        bail!("Unknown intent profile '{profile}'; available: dotnet-winforms, dotnet-console, dotnet-opengl, dotnet-winui3, cpp-win32, objc-cocoa, objc-cocoa-opengl, c-gtk, c-gtk-opengl");
     }
-    if matches!(profile, "dotnet-winforms" | "dotnet-opengl") && !cfg!(windows) {
+    if matches!(
+        profile,
+        "dotnet-winforms" | "dotnet-opengl" | "dotnet-winui3"
+    ) && !cfg!(windows)
+    {
         bail!("{profile} requires a Windows host");
     }
+    let winui = profile == "dotnet-winui3";
     let opengl = profile == "dotnet-opengl";
     let gui = profile != "dotnet-console";
     let output = if gui { "WinExe" } else { "Exe" };
-    let framework = if gui { "net8.0-windows" } else { "net8.0" };
+    let framework = if winui {
+        "net10.0-windows10.0.26100.0"
+    } else if gui {
+        "net8.0-windows"
+    } else {
+        "net8.0"
+    };
     let forms = if profile == "dotnet-winforms" {
         "<UseWindowsForms>true</UseWindowsForms>"
     } else {
         ""
     };
-    let packages = if opengl {
+    let packages = if winui {
+        winui::PROJECT
+    } else if opengl {
         "<ItemGroup><PackageReference Include=\"OpenTK\" Version=\"[4.9.4]\" /></ItemGroup><PropertyGroup><RestorePackagesWithLockFile>true</RestorePackagesWithLockFile><RestoreLockedMode Condition=\"Exists('packages.lock.json')\">true</RestoreLockedMode></PropertyGroup>"
     } else {
         ""
     };
     let project = format!("<Project Sdk=\"Microsoft.NET.Sdk\"><PropertyGroup><OutputType>{output}</OutputType><TargetFramework>{framework}</TargetFramework>{forms}<ImplicitUsings>enable</ImplicitUsings><Nullable>enable</Nullable><AssemblyName>CrexeApp</AssemblyName></PropertyGroup>{packages}</Project>\n");
-    let mut system = format!(
-        "You develop a complete small {profile} application for {os} {arch}, using .NET 8 and only the standard library. Display name: {name}. Return JSON files[] with complete sources. Organize UI and logic in separate .cs files when useful. The engine supplies CrexeApp.csproj; do not generate project files, scripts or build commands. Use a single explicit Program.Main entry point. It MUST check for --crexe-self-test before opening any window; that branch runs meaningful deterministic assertions of the app logic, exits 0 on success, nonzero on failure, and does not access external services or devices. No network operations on startup. No global installation. Desktop requirements unsupported by this profile must be stated in a README, not silently replaced. The engine compiles and can return diagnostics for correction. C# arithmetic uses normal C# syntax. For WinForms, use System.Windows.Forms and System.Drawing; call ApplicationConfiguration.Initialize() before creating the main form. Never use WPF/XAML in this profile.",
-        os=std::env::consts::OS, arch=std::env::consts::ARCH
-    );
-    if opengl {
-        system = format!("Develop a Windows C# .NET 8 application with OpenTK 4.9.4 and desktop OpenGL 3.3 core. Display name: {name}. Use OpenTK.Windowing.Desktop.GameWindow, NativeWindowSettings.ClientSize and OpenTK.Graphics.OpenGL4. The engine supplies CrexeApp.csproj and restores the exact NuGet package; do not return project files, package lockfiles or scripts. Return complete sources in files[]. Use inline vertex/fragment shaders, separate UI/rendering and application logic, and one explicit Program.Main. Before creating ANY window, handle --crexe-self-test with meaningful deterministic logic assertions and no graphics, device or external service access, exiting 0/nonzero. Handle --crexe-graphics-check by creating a context, compiling shaders, rendering one frame and exiting 0/nonzero. In normal startup validate the context/version and show a clear error if the driver cannot provide OpenGL 3.3; never silently replace 3D with an unrelated 2D UI. No network on startup or global installs. Support mouse/keyboard interaction and resizing. Only standard .NET and the supplied OpenTK dependency are allowed.");
-    }
+    let system = crate::prompts::profile(&Default::default(), profile, name)?;
     // Commands own their process groups and terminate descendants at completion.
     // Do not share a persistent compiler/server with another concurrent build.
     let mut spec = serde_yaml::to_value(json!({
@@ -127,22 +140,137 @@ pub(crate) fn resolve(name: &str, prompt: &str, requested: Option<&str>) -> Resu
             "run": {"cmd": ["build/CrexeApp{{EXE_EXT}}"]}
         }}
     }))?;
-    if opengl {
+    if opengl || winui {
         spec["targets"]["host"]["build"]["steps"] = serde_yaml::to_value(json!([
             {"cmd": ["dotnet", "restore", "CrexeApp.csproj", "--disable-build-servers", "--use-lock-file", "--nologo"]},
             {"cmd": ["dotnet", "build", "CrexeApp.csproj", "--disable-build-servers", "--no-restore", "--configuration", "Release", "--output", "build", "--nologo"]}
         ]))?;
     }
+    if winui {
+        spec["targets"]["host"]["test"]["steps"][0]["cmd"] =
+            serde_yaml::to_value(json!(["build/CrexeApp{{EXE_EXT}}", "--crexe-self-test"]))?;
+    }
     Ok(spec)
+}
+
+// Use the filename, never display metadata or model text, for build outputs.
+// A suffix keeps different unsafe names distinct after sanitizing/truncating.
+pub(crate) fn artifact_name(stem: &str) -> String {
+    use sha2::{Digest, Sha256};
+    let mut safe = String::new();
+    for ch in stem.chars() {
+        if safe.len() + ch.len_utf8() > 80 {
+            break;
+        }
+        safe.push(if ch.is_alphanumeric() || " ._-".contains(ch) {
+            ch
+        } else {
+            '_'
+        });
+    }
+    let safe = safe.trim_matches([' ', '.', '-']);
+    let reserved = crate::paths::relative_file(safe).is_err()
+        || crate::project::reserved(safe)
+        || matches!(
+            safe.to_ascii_lowercase().as_str(),
+            "build"
+                | "bin"
+                | "obj"
+                | "publish"
+                | "target"
+                | "sh"
+                | "cmd"
+                | "bash"
+                | "powershell"
+                | "crexebuild.mk"
+                | "crexeapp.csproj"
+        )
+        || safe.rsplit_once('.').is_some_and(|(_, ext)| {
+            ["bat", "cmd", "ps1", "sh"]
+                .iter()
+                .any(|s| ext.eq_ignore_ascii_case(s))
+        });
+    if !reserved && safe == stem {
+        return safe.to_owned();
+    }
+    let suffix = format!("{:x}", Sha256::digest(stem.as_bytes()));
+    // Leave room for the separator and digest, including after UTF-8 truncation.
+    // The name must also pass the bundle validator when read back unchanged.
+    let prefix = if reserved {
+        "App"
+    } else {
+        &safe[..safe.floor_char_boundary(69)]
+    };
+    format!("{prefix}-{}", &suffix[..10])
+}
+
+// Called after resolving the final profile and before writing any project file.
+// Legacy project filenames, namespaces and explicit YAML commands stay intact.
+pub(crate) fn name_outputs(spec: &mut Value, stem: &str) -> Result<()> {
+    let name = artifact_name(stem);
+    if let Some(project) = spec["engine_project"].as_str() {
+        spec["engine_project"] = Value::String(project.replace(
+            "<AssemblyName>CrexeApp</AssemblyName>",
+            &format!("<RootNamespace>CrexeApp</RootNamespace><AssemblyName>{name}</AssemblyName>"),
+        ));
+    }
+    let host = &mut spec["targets"]["host"];
+    let rename = |args: &mut Value| -> Result<()> {
+        for arg in args
+            .as_sequence_mut()
+            .ok_or_else(|| anyhow::anyhow!("Invalid profile commands"))?
+        {
+            if let Some(raw) = arg.as_str() {
+                if matches!(
+                    raw,
+                    "CrexeApp"
+                        | "CrexeApp.exe"
+                        | "CrexeApp-publish"
+                        | "CrexeApp-publish.exe"
+                        | "CrexeApp{{EXE_EXT}}"
+                        | "build/CrexeApp.dll"
+                        | "build/CrexeApp{{EXE_EXT}}"
+                ) {
+                    *arg = Value::String(raw.replace("CrexeApp", &name));
+                }
+            }
+        }
+        Ok(())
+    };
+    rename(&mut host["run"]["cmd"])?;
+    for operation in ["build", "publish", "test"] {
+        if let Some(steps) = host
+            .get_mut(operation)
+            .and_then(|op| op.get_mut("steps"))
+            .and_then(Value::as_sequence_mut)
+        {
+            for step in steps {
+                rename(&mut step["cmd"])?;
+            }
+        }
+    }
+    Ok(())
 }
 
 pub(crate) fn validate_files(spec: &Value, files: &[super::GeneratedFile]) -> Result<()> {
     if super::get_path(spec, &["engine_profile"]).is_none() {
         return Ok(());
     }
+    let run = crate::get_cmd(spec, &["targets", "host", "run", "cmd"])?[0]
+        .replace("{{EXE_EXT}}", std::env::consts::EXE_SUFFIX);
     for file in files {
         let path = file.path.replace('\\', "/").to_lowercase();
-        if path.ends_with(".csproj")
+        if spec["engine_profile"].as_str() == Some("dotnet-winui3")
+            && (!path.ends_with(".cs") || path == "crexestartup.cs")
+        {
+            bail!(
+                "WinUI aceita somente fontes .cs. O projeto e a inicialização pertencem à engine."
+            );
+        }
+        if path == run.to_lowercase()
+            || path.starts_with("build/")
+            || path.starts_with("obj/")
+            || path.ends_with(".csproj")
             || path.ends_with(".props")
             || path.ends_with(".targets")
             || path.ends_with("nuget.config")
@@ -164,18 +292,7 @@ pub(crate) fn available(
     workspace: &std::path::Path,
     settings: &super::config::Settings,
 ) -> Result<Vec<String>> {
-    let candidates: &[&str] = if cfg!(windows) {
-        &[
-            "dotnet-winforms",
-            "dotnet-console",
-            "cpp-win32",
-            "dotnet-opengl",
-        ]
-    } else if cfg!(target_os = "macos") {
-        &["objc-cocoa", "objc-cocoa-opengl", "dotnet-console"]
-    } else {
-        &["c-gtk", "c-gtk-opengl", "dotnet-console"]
-    };
+    let candidates = candidates();
     let mut profiles = Vec::new();
     let mut failures = Vec::new();
     for candidate in candidates {
@@ -195,23 +312,65 @@ pub(crate) fn available(
     Ok(profiles)
 }
 
+pub(crate) fn candidates() -> &'static [&'static str] {
+    if cfg!(windows) {
+        &[
+            "dotnet-winforms",
+            "dotnet-console",
+            "cpp-win32",
+            "dotnet-opengl",
+            "dotnet-winui3",
+        ]
+    } else if cfg!(target_os = "macos") {
+        &["objc-cocoa", "objc-cocoa-opengl", "dotnet-console"]
+    } else {
+        &["c-gtk", "c-gtk-opengl", "dotnet-console"]
+    }
+}
+
 pub(crate) fn selection_prompt(
     name: &str,
-    prompt: &str,
     allowed: &[String],
     preferred: &str,
+    settings: &super::config::Settings,
 ) -> Result<String> {
     let mut contracts = Vec::new();
     for profile in allowed {
-        let spec = resolve(name, prompt, Some(profile))?;
-        contracts.push(json!({"profile": profile, "contract": super::get_path(&spec, &["prompt", "system"]).and_then(Value::as_str)}));
+        contracts.push(json!({"profile":profile,"contract":crate::prompts::profile(&settings.prompts,profile,name)?}));
     }
-    Ok(format!("Implement an application for {} / {} only. Prefer profile {preferred}, especially for small changes to the baseline. Choose exactly one of these available profiles and follow ONLY its contract. Return profile, change_kind (incremental or recreate), reason and the FULL files[] in a single JSON object. A change of technology requires a reason. Do not invent dependencies or build commands. Profile contracts:\n{}", std::env::consts::OS, std::env::consts::ARCH, serde_json::to_string(&contracts)?))
+    let preference = match settings.preferred_profile.as_deref() {
+        Some("none") => {
+            "Choose freely. Honor the technology requested in the current recipe when available. "
+                .into()
+        }
+        Some(p) if allowed.iter().any(|a| a == p) => format!(
+            "Prefer profile {p} unless the current recipe requests another supported technology. "
+        ),
+        _ => format!("Prefer profile {preferred}, especially for small changes to the baseline. "),
+    };
+    crate::prompts::render(
+        &settings.prompts,
+        "selection",
+        &[
+            ("os", std::env::consts::OS),
+            ("arch", std::env::consts::ARCH),
+            ("preference", &preference),
+            ("profiles", &serde_json::to_string(&contracts)?),
+        ],
+    )
 }
 
-pub(crate) fn scaffold(spec: &Value, workspace: &std::path::Path) -> Result<()> {
+pub(crate) fn scaffold(
+    spec: &Value,
+    workspace: &std::path::Path,
+    settings: &super::config::Settings,
+) -> Result<()> {
+    if spec.get("engine_profile").and_then(Value::as_str) == Some("dotnet-winui3") {
+        winui::scaffold(workspace, settings)?;
+    }
     if let Some(project) = super::get_path(spec, &["engine_project"]).and_then(Value::as_str) {
-        std::fs::write(workspace.join("CrexeApp.csproj"), project)?;
+        let path = workspace.join("CrexeApp.csproj");
+        std::fs::write(&path, project).map_err(|e| anyhow::anyhow!("Não foi possível gravar o projeto temporário {}. Verifique permissões e arquivos em uso. {e}", path.display()))?;
     }
     Ok(())
 }
@@ -231,6 +390,12 @@ pub(crate) fn preflight(
             workspace,
             &settings.secret_names,
         )?;
+        if profile == "dotnet-winui3" {
+            if !sdks.lines().any(|line| line.starts_with("10.")) {
+                bail!("WinUI 3 requer o SDK .NET 10.");
+            }
+            return winui::preflight(workspace, settings);
+        }
         if !sdks.lines().any(|line| line.starts_with("8.")) {
             bail!("This profile requires the .NET 8 SDK; install it before generating. A runtime alone is insufficient.");
         }
@@ -247,4 +412,51 @@ pub(crate) fn materialize(
     ctx: &std::collections::BTreeMap<String, String>,
 ) -> Result<Value> {
     native::materialize(spec, workspace, files, ctx)
+}
+
+#[cfg(test)]
+mod output_tests {
+    use super::*;
+    #[test]
+    fn filenames_are_safe_stable_and_distinct() {
+        for n in [
+            "SubstManager",
+            "DiskScope",
+            "Ação 52",
+            "ObjBinCleaner",
+            "IsoCreator",
+            "café.v2",
+        ] {
+            assert_eq!(artifact_name(n), n);
+        }
+        for n in [
+            "CON",
+            "Lpt1.txt",
+            "../x",
+            "a%PATH%",
+            "x & y",
+            ";echo $HOME",
+            "-file",
+            "build",
+            "NUL",
+            "",
+            ".",
+            "cmd",
+        ] {
+            let clean = artifact_name(n);
+            assert_ne!(clean, n);
+            assert!(crate::paths::relative_file(&clean).is_ok());
+            assert_eq!(artifact_name(&clean), clean);
+        }
+        for stem in ["é".repeat(100), format!("{}?", "字".repeat(26))] {
+            let clean = artifact_name(&stem);
+            assert!(clean.len() <= 80);
+            assert_eq!(artifact_name(&clean), clean);
+        }
+        assert_ne!(artifact_name("abc?"), artifact_name("abc*"));
+        assert_ne!(
+            artifact_name(&"é".repeat(100)),
+            artifact_name(&"é".repeat(101))
+        );
+    }
 }

@@ -131,3 +131,19 @@ test('a delayed partial catalog refreshes the selected tab and keeps other platf
     globalThis.fetch = previousFetch;
   }
 });
+
+test('the Intel download requires its own URL and checksum on both landings', async () => {
+  const manifest = structuredClone(partial);
+  manifest.platforms.macosIntel = packageEntry('intel');
+  assert(availablePackages(manifest).has('macosIntel'));
+  manifest.platforms.macosIntel.checksumUrl = null;
+  assert(!availablePackages(manifest).has('macosIntel'));
+  assert(availablePackages(manifest).has('macos'));
+  for (const html of ['../index.html', '../en/index.html']) {
+    const source = await readFile(new URL(html, import.meta.url), 'utf8');
+    for (const name of ['macos', 'macosIntel']) {
+      const section = source.split('data-platform="' + name + '"')[1].split('</div>')[0];
+      assert(section.includes('data-package-link hidden') && section.includes('data-checksum-link hidden'));
+    }
+  }
+});

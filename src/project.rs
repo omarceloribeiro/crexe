@@ -82,7 +82,11 @@ impl Project {
         {
             sources.push("CrexeBuild.mk".into());
         }
-        if get_path(spec, &["engine_profile"]).and_then(Value::as_str) == Some("dotnet-opengl") {
+        let profile = get_path(spec, &["engine_profile"]).and_then(Value::as_str);
+        if profile == Some("dotnet-winui3") {
+            sources.extend(["app.manifest", "App.xaml", "CrexeStartup.cs"].map(String::from));
+        }
+        if matches!(profile, Some("dotnet-opengl" | "dotnet-winui3")) {
             sources.push("packages.lock.json".into());
         }
         for steps in commands.values_mut() {
@@ -115,7 +119,7 @@ impl Project {
         if self.schema != 1 {
             bail!("Unsupported project manifest version");
         }
-        if self.sources.is_empty() || self.sources.len() > 130 {
+        if self.sources.is_empty() || self.sources.len() > 133 {
             bail!("Invalid project source count");
         }
         let mut unique = BTreeSet::new();
@@ -239,7 +243,7 @@ impl Project {
             }
             let to = destination.join(relative);
             fs::create_dir_all(to.parent().unwrap())?;
-            fs::copy(from, to)?;
+            super::cache::copy_project_file(&from, &to)?;
         }
         Ok(())
     }

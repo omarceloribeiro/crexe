@@ -9,19 +9,45 @@ const SOURCES: &str = "$CREXE_SOURCES";
 pub(super) const MAKEFILE: &str = "CrexeBuild.mk";
 
 pub(super) fn resolve(name: &str, prompt: &str, profile: &str) -> Result<Value> {
-    let (os, language, mut build): (&str, &str, Vec<&str>) = match profile {
+    let (os, mut build): (&str, Vec<&str>) = match profile {
         "cpp-win32" => (
-            "windows", "C++17 and the Win32 API (Unicode). Use wWinMain, Windows headers, user32/gdi32/shell32. Separate application logic from UI into .cpp/.h files. Parse GetCommandLineW with CommandLineToArgvW from shellapi.h and LocalFree the result. Check the parsed --crexe-self-test argument before creating windows; raw wWinMain command-line text may contain quotes when launched by a BAT script.",
-            vec!["g++", "-std=c++17", "-O2", "-municode", "-mwindows", "-static", SOURCES, "-o", "CrexeApp.exe", "-luser32", "-lgdi32", "-lshell32"],
+            "windows",
+            vec![
+                "g++",
+                "-std=c++17",
+                "-O2",
+                "-municode",
+                "-mwindows",
+                "-static",
+                SOURCES,
+                "-o",
+                "CrexeApp.exe",
+                "-luser32",
+                "-lgdi32",
+                "-lshell32",
+            ],
         ),
         "objc-cocoa" | "objc-cocoa-opengl" => (
-            "macos", "Objective-C++17 and Cocoa/AppKit with ARC. Use .mm/.h sources, one main(int argc, char **argv). Separate application logic and UI. Check --crexe-self-test before starting NSApplication. Build is a native executable, not a signed .app bundle.",
-            vec!["clang++", "-std=c++17", "-O2", "-fobjc-arc", "-arch", if cfg!(target_arch = "aarch64") { "arm64" } else { std::env::consts::ARCH }, SOURCES, "-framework", "Cocoa", "-o", "CrexeApp"],
+            "macos",
+            vec![
+                "clang++",
+                "-std=c++17",
+                "-O2",
+                "-fobjc-arc",
+                "-arch",
+                if cfg!(target_arch = "aarch64") {
+                    "arm64"
+                } else {
+                    std::env::consts::ARCH
+                },
+                SOURCES,
+                "-framework",
+                "Cocoa",
+                "-o",
+                "CrexeApp",
+            ],
         ),
-        "c-gtk" | "c-gtk-opengl" => (
-            "linux", "C17 and GTK3 (not GTK4), using .c/.h sources and one main(int argc, char **argv). Separate application logic from UI. Check --crexe-self-test before gtk_init or gtk_application_new so tests work without a display. The engine supplies the Makefile and pkg-config build commands.",
-            vec!["make", "-f", MAKEFILE],
-        ),
+        "c-gtk" | "c-gtk-opengl" => ("linux", vec!["make", "-f", MAKEFILE]),
         _ => bail!("Unknown native profile"),
     };
     if os != std::env::consts::OS {
@@ -30,13 +56,9 @@ pub(super) fn resolve(name: &str, prompt: &str, profile: &str) -> Result<Value> 
             std::env::consts::OS
         );
     }
-    let mut system = format!("Develop a complete small native application with {language} Display name: {name}. Return complete sources in files[]. No shell scripts, project/build files or external dependencies beyond the named SDK and standard library. The --crexe-self-test branch MUST exercise meaningful deterministic application logic, exit 0 on success and nonzero on failure, and avoid external services/devices. Do not open a window in that branch. No network on startup or global installations. State unsupported requirements explicitly in README; do not silently substitute unrelated behavior. Build diagnostics can be returned for a complete corrected snapshot.");
+    let system = crate::prompts::profile(&Default::default(), profile, name)?;
     if profile == "objc-cocoa-opengl" {
         build.extend(["-framework", "OpenGL"]);
-        system.push_str(" Use NSOpenGLView with NSOpenGLProfileVersion3_2Core and <OpenGL/gl3.h>, OpenGL 3.2 core shaders and explicit vertex buffers. OpenGL is deprecated on macOS but requested here; check context creation and show a clear error when unsupported. Handle --crexe-graphics-check by creating the context, compiling shaders, rendering one frame and exiting 0/nonzero. Keep --crexe-self-test independent of AppKit and graphics initialization.");
-    }
-    if profile == "c-gtk-opengl" {
-        system.push_str(" Use GtkGLArea with desktop OpenGL 3.3 core and <epoxy/gl.h>. GTK3 and libepoxy are SDK prerequisites. Call gtk_gl_area_set_required_version(area, 3, 3), check gtk_gl_area_get_error after making the context current, and show a clear error if unavailable. Use shaders and vertex buffers, no legacy immediate mode. Handle --crexe-graphics-check by creating the context, compiling shaders, rendering one frame and exiting 0/nonzero. Keep --crexe-self-test before GTK/graphics initialization.");
     }
     let mut spec = serde_yaml::to_value(json!({
         "version": "1.0", "meta": {"name": name}, "engine_profile": profile,
@@ -176,7 +198,9 @@ pub(super) fn materialize(
         } else {
             "gtk+-3.0"
         };
-        let makefile = format!(".PHONY: all publish\nall:\n\tgcc -std=c17 -O2 {quoted} $(shell pkg-config --cflags --libs {packages}) -lm -o CrexeApp\npublish:\n\tgcc -std=c17 -O2 {quoted} $(shell pkg-config --cflags --libs {packages}) -lm -o CrexeApp-publish\n");
+        let binary =
+            crate::get_cmd(spec, &["targets", "host", "run", "cmd"])?[0].replace("{{EXE_EXT}}", "");
+        let makefile = format!(".PHONY: all publish\nall:\n\tgcc -std=c17 -O2 {quoted} $(shell pkg-config --cflags --libs {packages}) -lm -o '{binary}'\npublish:\n\tgcc -std=c17 -O2 {quoted} $(shell pkg-config --cflags --libs {packages}) -lm -o '{binary}-publish'\n");
         fs::write(workspace.join(MAKEFILE), makefile)?;
     } else {
         for operation in ["build", "publish"] {

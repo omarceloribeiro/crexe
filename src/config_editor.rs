@@ -21,6 +21,8 @@ pub(crate) struct Editor {
     pub profile: String,
     pub provider: Provider,
     pub execution: super::policy::Policy,
+    pub preferred_profile: Option<String>,
+    pub prompts: super::prompts::Overrides,
 }
 
 #[derive(Clone, Default)]
@@ -49,7 +51,19 @@ impl Editor {
             profile: parsed.default_provider.clone(),
             provider: parsed.providers[&parsed.default_provider].clone(),
             execution: parsed.execution,
+            preferred_profile: parsed.preferred_profile,
+            prompts: parsed.prompts,
         })
+    }
+
+    pub fn sdk_settings(&self) -> Result<config::Settings> {
+        let mut settings = config::Settings::draft(&self.path, &self.profile, &self.provider);
+        settings.execution = self.execution.clone();
+        settings.secret_names = config::parse(&self.document.to_string())?.secret_names();
+        settings
+            .secret_names
+            .extend(self.provider.api_key_env.clone());
+        Ok(settings)
     }
 
     pub fn profiles(&self) -> Vec<String> {
@@ -195,6 +209,29 @@ impl Editor {
             }
         };
         self.apply_provider()?;
+        super::prompts::validate(&self.prompts, self.preferred_profile.as_deref())?;
+        if let Some(profile) = &self.preferred_profile {
+            self.document["preferred_profile"] = value(profile);
+        } else {
+            self.document.remove("preferred_profile");
+        }
+        if self.prompts.is_empty() {
+            self.document.remove("prompts");
+        } else {
+            let mut table = toml_edit::Table::new();
+            for (name, body) in &self.prompts {
+                table.insert(name, value(body));
+            }
+            self.document["prompts"] = Item::Table(table);
+        }
+        let previous = config::parse(&self.document.to_string())?;
+        if previous.execution.allowed_tools != self.execution.allowed_tools {
+            let mut tools = toml_edit::Array::new();
+            for tool in &self.execution.allowed_tools {
+                tools.push(tool.as_str());
+            }
+            self.document["execution"]["allowed_tools"] = value(tools);
+        }
         self.document["execution"]["max_provider_requests"] =
             value(i64::from(self.execution.max_provider_requests));
         if let Some(cap) = self.execution.max_output_tokens_total {
@@ -593,5 +630,31 @@ mod tests {
                 assert!(!message.contains("do-not-show"));
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod customization_tests {
+    use super::*;
+    #[test]
+    fn customizations_survive_save_restore_and_validation_failures() {
+        let temp = tempfile::tempdir().unwrap();
+        let path = temp.path().join("settings.toml");
+        let mut editor = Editor::load(&path).unwrap();
+        editor.preferred_profile = Some("none".into());
+        let text = "Olá\n\"exemplo\" {{request}}";
+        editor.prompts.insert("generate".into(), text.into());
+        editor.save(KeyChange::Keep).unwrap();
+        let mut editor = Editor::load(&path).unwrap();
+        assert_eq!(editor.preferred_profile.as_deref(), Some("none"));
+        assert_eq!(editor.prompts["generate"], text);
+        editor.prompts.insert("repair".into(), "invalid".into());
+        assert!(editor.save(KeyChange::Keep).is_err());
+        let mut editor = Editor::load(&path).unwrap();
+        assert!(!editor.prompts.contains_key("repair"));
+        editor.prompts.clear();
+        editor.preferred_profile = None;
+        editor.save(KeyChange::Keep).unwrap();
+        assert!(Editor::load(&path).unwrap().prompts.is_empty());
     }
 }

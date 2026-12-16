@@ -13,7 +13,7 @@ export function verifiedCounts(data, manifest) {
   let sum = 0;
   for (const platform of platforms) {
     const count = data.platforms?.[platform];
-    if (enabled.has(platform)) {
+    if (enabled.has(platform) || (platform === 'macos' && enabled.has('macosIntel'))) {
       if (!validCount(count)) return null;
       sum += count;
     } else if (count !== null) return null;

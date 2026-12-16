@@ -151,7 +151,15 @@ pub(crate) fn bundle(command: &BundleCommands, cli: &Cli) -> Result<()> {
                 None => default_cache_root()?,
             };
             paths::reject_links(&root)?;
-            let accepted = history::History::new(&root, &document)?.load()?
+            let history = if is_zip(&document)? {
+                history::History::for_document(&root, &document, None)?
+            } else {
+                history::History::new(&root, &document)?
+            };
+            if history.conflict()? {
+                bail!("Esta receita difere do programa de mesmo nome em outra pasta. Confirme a atualização antes de exportar.");
+            }
+            let accepted = history.load()?
                 .context("No accepted generation found for this recipe and cache. Generate and validate it first")?;
             crexb::create(recipe, &accepted, output)
         }

@@ -239,9 +239,9 @@ fn host_profile_switch_preserves_logic_exports_and_rebuilds_without_provider() {
         .env("CREXE_HOME", &home));
     if std::env::var_os("CREXE_TEST_GRAPHICS").is_some() {
         let executable = if cfg!(windows) {
-            rebuilt.join("build/CrexeApp.exe")
+            rebuilt.join("build/calculator.exe")
         } else {
-            rebuilt.join("CrexeApp")
+            rebuilt.join("calculator")
         };
         assert!(run(Command::new(executable)
             .arg("--crexe-graphics-check")
