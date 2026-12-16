@@ -43,11 +43,53 @@ try {
     if (-not [IO.File]::Exists($active)) { throw 'Save did not produce active configuration' }
     $saved = [IO.File]::ReadAllText($active)
     if (-not $saved.Contains('default_provider = "openai"') -or -not $saved.Contains('synthetic-ui-model')) { throw 'Saved configuration differs from imported draft' }
+
+    function Find-SettingsControl([string]$Name) {
+        $selector = [Windows.Automation.PropertyCondition]::new([Windows.Automation.AutomationElement]::NameProperty, $Name)
+        $deadline = [DateTime]::UtcNow.AddSeconds(10)
+        do {
+            $element = $window.FindFirst([Windows.Automation.TreeScope]::Descendants, $selector)
+            if ($element -and $element.Current.IsEnabled) { return $element }
+            Start-Sleep -Milliseconds 100
+        } while ([DateTime]::UtcNow -lt $deadline)
+        throw "Missing settings control $Name"
+    }
+    function Invoke-SettingsControl([string]$Name) {
+        (Find-SettingsControl $Name).GetCurrentPattern([Windows.Automation.InvokePattern]::Pattern).Invoke()
+        Start-Sleep -Milliseconds 450
+    }
+    function Save-TestPrompt([bool]$Customized) {
+        Invoke-SettingsControl 'Salvar'
+        $deadline = [DateTime]::UtcNow.AddSeconds(10)
+        do {
+            $contents = [IO.File]::ReadAllText($active)
+            if ($contents.Contains('preferred_profile = "none"') -and $contents.Contains('Vamos gerar') -eq $Customized) { return }
+            Start-Sleep -Milliseconds 100
+        } while ([DateTime]::UtcNow -lt $deadline)
+        throw 'Unexpected prompt or profile after saving'
+    }
+    Invoke-SettingsControl 'Perfis de compilação e SDKs'
+    Invoke-SettingsControl 'Perfil preferencial'
+    (Find-SettingsControl 'Nenhum — o modelo escolhe').GetCurrentPattern([Windows.Automation.TogglePattern]::Pattern).Toggle()
+    Start-Sleep -Milliseconds 450
+    Invoke-SettingsControl 'Perfis de compilação e SDKs'
+    Invoke-SettingsControl 'Prompts de geração'
+    $editCondition = [Windows.Automation.PropertyCondition]::new([Windows.Automation.AutomationElement]::ControlTypeProperty, [Windows.Automation.ControlType]::Edit)
+    $edits = $window.FindAll([Windows.Automation.TreeScope]::Descendants, $editCondition)
+    $prompt = $edits[$edits.Count - 1].GetCurrentPattern([Windows.Automation.ValuePattern]::Pattern)
+    if (-not $prompt.Current.Value.Contains('{{request}}')) { throw 'Prompt unavailable' }
+    foreach ($reset in @('Restaurar este prompt', 'Restaurar todos')) {
+        $prompt.SetValue('Vamos gerar {{request}}')
+        Start-Sleep -Milliseconds 450
+        Save-TestPrompt $true
+        Invoke-SettingsControl $reset
+        Save-TestPrompt $false
+    }
     $window.GetCurrentPattern([Windows.Automation.WindowPattern]::Pattern).Close()
     if (-not $process.WaitForExit(10000) -or $process.ExitCode -ne 0) { throw 'Settings did not close normally' }
     $diagnostic = & $Engine doctor --config $active
     if ($LASTEXITCODE -ne 0 -or -not ($diagnostic -match 'Provider: openai; model: synthetic-ui-model')) { throw 'CLI did not use saved settings' }
-    $result = @{ result='PASS'; imported_provider_saved_by_native_button=$true; cli_reads_saved_provider=$true; accessibility_invoke=$true; real_api_calls=0 } | ConvertTo-Json
+    $result = @{ result='PASS'; imported_provider_saved_by_native_button=$true; cli_reads_saved_provider=$true; accessibility_invoke=$true; free_profile=$true; prompt_saved_and_reset=$true; real_api_calls=0 } | ConvertTo-Json
     if ($Report) { [IO.File]::WriteAllText($Report, $result + "`n") }
     $result
 } finally {

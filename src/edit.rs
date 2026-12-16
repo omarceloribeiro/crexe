@@ -55,6 +55,29 @@ struct Window {
     status: String,
 }
 
+// egui exposes text values to accessibility clients, but the application
+// must apply SetValue requests for multiline controls.
+pub(crate) fn replace_accessible_text(
+    ctx: &egui::Context,
+    id: egui::Id,
+    text: &mut String,
+) -> bool {
+    let mut changed = false;
+    ctx.input_mut(|input| {
+        input.consume_accesskit_action_requests(id, |request| {
+            if request.action != egui::accesskit::Action::SetValue {
+                return false;
+            }
+            if let Some(egui::accesskit::ActionData::Value(value)) = &request.data {
+                *text = value.replace("\r\n", "\n");
+                changed = true;
+            }
+            true
+        });
+    });
+    changed
+}
+
 impl Window {
     fn save(&mut self) -> bool {
         match self.document.save() {
@@ -93,26 +116,7 @@ impl Window {
 impl Window {
     fn logic(&mut self, ctx: &egui::Context) {
         if self.pending.is_none() {
-            let replacement = ctx.input_mut(|input| {
-                let mut replacement = None;
-                input.consume_accesskit_action_requests(
-                    egui::Id::new("document-text"),
-                    |request| {
-                        if request.action == egui::accesskit::Action::SetValue {
-                            if let Some(egui::accesskit::ActionData::Value(value)) = &request.data {
-                                replacement = Some(value.to_string());
-                            }
-                            true
-                        } else {
-                            false
-                        }
-                    },
-                );
-                replacement
-            });
-            if let Some(text) = replacement {
-                self.document.text = text.replace("\r\n", "\n");
-            }
+            replace_accessible_text(ctx, egui::Id::new("document-text"), &mut self.document.text);
         }
         if !self.closing && ctx.input(|i| i.viewport().close_requested()) {
             ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);

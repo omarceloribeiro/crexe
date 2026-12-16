@@ -11,6 +11,9 @@ use std::{
     time::{Duration, Instant},
 };
 
+#[cfg(windows)]
+const MSYS2_COMPILER: &str = r"C:\msys64\ucrt64\bin\g++.exe";
+
 static CANCELLED: AtomicBool = AtomicBool::new(false);
 
 pub(crate) fn cancelled() -> bool {
@@ -56,7 +59,7 @@ pub(crate) fn resolve_tool(name: &str) -> Result<PathBuf> {
     // compiler for the host profile, never a directory supplied by a recipe.
     #[cfg(windows)]
     if name == "g++" && env::var_os("PATH").is_some_and(|path| !path.is_empty()) {
-        let compiler = PathBuf::from(r"C:\msys64\ucrt64\bin\g++.exe");
+        let compiler = PathBuf::from(MSYS2_COMPILER);
         if compiler.is_file() {
             return Ok(compiler);
         }
@@ -196,6 +199,15 @@ fn execute(
     }
     let executable = resolve_tool(&args[0])?;
     let mut command = Command::new(&executable);
+    // The MSYS2 compiler starts helpers (cc1plus, as, ld) which need UCRT64
+    // DLLs. Scope this path to the known compiler process and its children.
+    #[cfg(windows)]
+    if executable == Path::new(MSYS2_COMPILER) {
+        let mut path = executable.parent().unwrap().as_os_str().to_os_string();
+        path.push(";");
+        path.push(env::var_os("PATH").unwrap_or_default());
+        command.env("PATH", path);
+    }
     // Selected documents are opaque OS arguments, never templates or shell text.
     command.args(&args[1..]).args(runtime_args).current_dir(cwd);
     if let Some(environment) = environment {

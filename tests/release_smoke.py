@@ -24,7 +24,28 @@ public static class SelfTest { public static bool Run() => true; }
 """
 
 
-def smoke(engine, profile):
+def check_winui_window(executable, env):
+    # Inspect and close only the process created by this fixture.
+    from windows_ux import USER, main_window, until
+
+    process = subprocess.Popen([executable], env=env, cwd=executable.parent)
+    try:
+        def window():
+            if process.poll() is not None:
+                raise AssertionError(f"WinUI exited before opening a window ({process.returncode})")
+            return main_window(process.pid)
+
+        hwnd = until(window)
+        USER.PostMessageW(hwnd, 0x0010, 0, 0)  # WM_CLOSE
+        assert process.wait(timeout=20) == 0
+        print("WinUI 3: standalone window opened and closed")
+    finally:
+        if process.poll() is None:
+            process.kill()
+            process.wait()
+
+
+def smoke(engine, profile, check_window=False):
     requests = []
 
     class Fixture(BaseHTTPRequestHandler):
@@ -104,6 +125,8 @@ repair='Corrigir {{{{previous}}}} {{{{request}}}} {{{{sources}}}} {{{{diagnostic
             assert (build / (recipe.stem + suffix)).is_file()
         executable = build / (recipe.stem + (".exe" if os.name == "nt" else ""))
         run(executable, "--crexe-self-test")
+        if check_window:
+            check_winui_window(executable, env)
         if profile == "dotnet-console":
             assert "CREXE-42" in run(executable)
             assert "CREXE-42" in run(installed, copy)
@@ -118,5 +141,8 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("engine", type=Path)
     parser.add_argument("--profile", choices=["dotnet-console", "dotnet-winui3"], default="dotnet-console")
+    parser.add_argument("--check-window", action="store_true", help="Check a visible WinUI 3 window on Windows")
     args = parser.parse_args()
-    smoke(args.engine.resolve(), args.profile)
+    if args.check_window and (os.name != "nt" or args.profile != "dotnet-winui3"):
+        parser.error("--check-window requires Windows and --profile dotnet-winui3")
+    smoke(args.engine.resolve(), args.profile, args.check_window)

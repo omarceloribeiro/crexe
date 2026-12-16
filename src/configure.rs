@@ -39,7 +39,9 @@ pub(crate) fn open(path: Option<&Path>, import: Option<&Path>) -> Result<()> {
         cc.egui_ctx.set_theme(egui::Theme::Light);
         Ok(Box::new(Window { editor, key: String::new(), remove_key: false, models: Vec::new(), import_path: String::new(),
             status: if imported { "TOML importado para revisão. Clique em Salvar para aplicar.".into() } else { String::new() },
-            pending: None, prompt_key:"generate", sdk_states:Default::default(), reader: super::reader_desktop::Controller::default() }))
+            pending: None,
+            prompt_key: "generate",
+            sdk_states: Default::default(), reader: super::reader_desktop::Controller::default() }))
     })).map_err(|_| anyhow::anyhow!("Não foi possível abrir a tela de configuração. Verifique se há uma sessão gráfica disponível."))
 }
 
@@ -104,14 +106,16 @@ impl Window {
             .cloned()
             .unwrap_or_else(|| t.default.to_string());
         ui.small("Mantenha os marcadores {{…}} do padrão. {{contract}} inclui regras fixas. O modelo recebe este texto. Não inclua chaves nem outros segredos.");
-        if ui
-            .add(
-                egui::TextEdit::multiline(&mut body)
-                    .desired_width(f32::INFINITY)
-                    .desired_rows(6),
-            )
-            .changed()
-        {
+        let id = egui::Id::new(("prompt", t.key));
+        let replaced =
+            ui.is_enabled() && crate::edit::replace_accessible_text(ui.ctx(), id, &mut body);
+        let response = ui.add(
+            egui::TextEdit::multiline(&mut body)
+                .id(id)
+                .desired_width(f32::INFINITY)
+                .desired_rows(6),
+        );
+        if response.changed() || replaced {
             if body == t.default {
                 self.editor.prompts.remove(t.key);
             } else {
