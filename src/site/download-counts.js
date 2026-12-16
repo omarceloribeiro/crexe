@@ -60,7 +60,7 @@ export async function loadDownloadCounts(manifest, {
       const card = cards[index];
       const count = counts.platforms[platforms[index]];
       if (card && count !== null) {
-        card.textContent = `${number.format(count)} downloads`;
+        card.textContent = `${number.format(count)} ${count === 1 ? 'download' : 'downloads'}`;
         card.hidden = false;
       }
     }

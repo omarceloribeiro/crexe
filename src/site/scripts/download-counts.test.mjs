@@ -42,6 +42,17 @@ test('renders the same verified aggregate and platform counts in Portuguese and 
   }
 });
 
+test('uses the singular for one package download in both languages', async () => {
+  const sample = { ...counts, total: 4, platforms: { windows: 1, linux: 1, macos: 2 } };
+  for (const lang of ['pt-BR', 'en']) {
+    const root = documentFixture(lang);
+    await loadDownloadCounts(manifest, { root, fetchImpl: async () => Response.json(sample) });
+    assert.equal(root.querySelector('[data-download-count="windows"]').textContent, '1 download');
+    assert.equal(root.querySelector('[data-download-count="linux"]').textContent, '1 download');
+    assert.equal(root.querySelector('[data-download-count="macos"]').textContent, '2 downloads');
+  }
+});
+
 test('unpublished release never requests counts or invents a zero', async () => {
   const root = documentFixture();
   await loadDownloadCounts({ version: null, releaseUrl: null, platforms: {} }, {
