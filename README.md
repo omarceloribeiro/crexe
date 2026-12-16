@@ -8,9 +8,9 @@ A `.crexe` file describes an application's intent. The engine generates a projec
 
 With **Generate with CREXE** (Gerar com CREXE), an ordinary document can also be the starting point: select a file and the engine generates or reuses a reader, passing that document to the application when it opens.
 
-**First public prerelease: [v1.0.0-preview.1](https://github.com/omarceloribeiro/crexe/releases/tag/v1.0.0-preview.1).** This is a development preview, not a stable release. The original executor is preserved at the `baseline/pre-v1` tag. See the [plan](docs/PLANO_V1.md) and [implementation log](docs/IMPLEMENTACAO_V1.md) to distinguish present functionality from outstanding criteria.
+**[Development preview v1.0.0-preview.2](https://github.com/omarceloribeiro/crexe/releases/tag/v1.0.0-preview.2)**. The original executor is preserved at the `baseline/pre-v1` tag. See the [plan](docs/PLANO_V1.md) and [implementation log](docs/IMPLEMENTACAO_V1.md) to distinguish present functionality from outstanding criteria.
 
-**Under review** — [installation, profiles, prompts and cache](docs/GUIA_PROXIMA_PREVIA.md) (Portuguese). The next preview targets separate Intel and Apple Silicon Mac packages and a single Linux x64 package (GLIBC 2.35 or later). Public links still refer to the preceding preview.
+See the [guide to installation, profiles, prompts and cache](docs/GUIA_PROXIMA_PREVIA.md) (Portuguese). On Mac, choose the Apple Silicon or Intel package. The Linux x64 package requires GLIBC 2.35 or later.
 
 ## CREXP and CREXB
 
@@ -20,7 +20,7 @@ See the [CREXP guide](docs/en/publicacoes/crexp.md), [CREXB guide](docs/en/publi
 
 ## Getting started
 
-Download the package and SHA-256 checksum for Windows/x86_64, macOS/Apple Silicon, or Linux/x86_64 from the [prerelease](https://github.com/omarceloribeiro/crexe/releases/tag/v1.0.0-preview.1). Packages include the engine, examples, and sample configuration; models and the SDKs required by generated applications must be prepared separately. Read the release notes before use.
+Download the package and SHA-256 checksum for Windows x64, macOS (Apple Silicon or Intel), or Linux x64 from the [prerelease](https://github.com/omarceloribeiro/crexe/releases/tag/v1.0.0-preview.2). Packages include the engine, examples, and sample configuration; models and the SDKs required by generated applications must be prepared separately. Read the release notes before use.
 
 With Rust/Cargo and native build tools, from the repository root:
 
@@ -112,7 +112,7 @@ The association points to `%LOCALAPPDATA%\CREXE\releases\v1\crexe.exe` and enabl
 
 Repeated clicks during preparation notify the existing execution without generating or compiling again. If the intent/options changed, the progress window directs the user to finish or cancel first. After the application opens, another click can open another instance from cache.
 
-Windows may require choosing CREXE as the default application for `.crexe`. The generic **Gerar com CREXE** action does not change other documents' default applications. The new **Gerar com CREXE e Manter como Programa Padrão** option preserves a reader and offers confirmation in Windows Default apps settings; later opens use the kept program without an LLM or compilation. `unassociate` removes the associations, reader registrations and both menus owned by this installation and preserves other applications' choices. This branch adds **New → CREXE file**, shortcuts for settings, installation and cache folders, and per-user Finder, Nautilus and Dolphin integration. [Platform guide](docs/platforms/README.md).
+Windows may require choosing CREXE as the default application for `.crexe`. The generic **Gerar com CREXE** action does not change other documents' default applications. The new **Gerar com CREXE e Manter como Programa Padrão** option preserves a reader and offers confirmation in Windows Default apps settings; later opens use the kept program without an LLM or compilation. `unassociate` removes the associations, reader registrations and both menus owned by this installation and preserves other applications' choices. This preview adds **New → CREXE file**, shortcuts for settings, installation and cache folders, and per-user Finder, Nautilus and Dolphin integration. [Platform guide](docs/platforms/README.md).
 
 `CREXE_HOME` selects an absolute root for installation, configuration, and cache, useful for tests and portable installations.
 

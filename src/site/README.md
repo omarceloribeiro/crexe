@@ -96,7 +96,7 @@ O renderer não permite HTML bruto no Markdown nem URLs de scripts. Links relati
 
 O download de código-fonte é criado por `git archive` do **commit HEAD**, com o hash no nome e um arquivo SHA-256 correspondente. Não contém mudanças ainda não commitadas, arquivos ignorados, credenciais locais, caches nem o código do próprio site. Os arquivos históricos de `docs/archive` também ficam fora do ZIP. O `source.json` registra a revisão exata. Os links no HTML são preenchidos no build e funcionam sem JavaScript.
 
-O catálogo anuncia a primeira pré-release pública, `v1.0.0-preview.1`, com snapshots de desenvolvimento para Windows/x86_64, macOS/Apple Silicon e Linux/x86_64. Não é uma versão estável. Os botões nativos só aparecem após o carregamento de um catálogo válido; exemplos e fontes também são downloads na publicação gerada. A publicação dos pacotes no GitHub não configura a hospedagem nem o DNS de `crexe.org`.
+O catálogo anuncia a [segunda prévia pública](https://github.com/omarceloribeiro/crexe/releases/tag/v1.0.0-preview.2) para Windows x64, Linux x64 (GLIBC 2.35+), macOS Apple Silicon e macOS Intel. Os botões nativos só aparecem após o carregamento de um catálogo válido; exemplos e fontes também são downloads na publicação gerada. A publicação dos pacotes no GitHub não configura a hospedagem nem o DNS de `crexe.org`.
 
 Para ativar um pacote após publicar e verificar a release, preencha `version`, `releaseUrl` e os dois URLs da plataforma em `downloads.json`:
 
@@ -110,7 +110,8 @@ Para ativar um pacote após publicar e verificar a release, preencha `version`, 
       "checksumUrl": "https://github.com/omarceloribeiro/crexe/releases/download/v1.0.0/crexe-windows-x86_64.zip.sha256"
     },
     "linux": { "url": null, "checksumUrl": null },
-    "macos": { "url": null, "checksumUrl": null }
+    "macos": { "url": null, "checksumUrl": null },
+    "macosIntel": { "url": null, "checksumUrl": null }
   }
 }
 ```

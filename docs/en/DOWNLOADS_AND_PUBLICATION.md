@@ -1,6 +1,6 @@
 # Engine downloads and site publication
 
-Status: the counter is implemented; public activation requires a release and deployment. [Português](../DOWNLOADS_E_PUBLICACAO.md).
+The catalog and counter follow the version selected on the site. [Português](../DOWNLOADS_E_PUBLICACAO.md).
 
 ## What is counted
 
@@ -8,12 +8,12 @@ The landing page shows downloads of the Windows, Linux and macOS archives for th
 
 This is not a count of unique people or installations. It excludes checksums, source ZIPs, examples, documents, other versions and unlisted assets. There is no click counter, visitor identifier, cookie or new engine telemetry. Do not add this total to a separate site click metric: they may overlap.
 
-## Prepare the first publication
+## Publish a new preview
 
-1. Validate and merge the selected revision into `main` while the repository is still private.
+1. Validate and merge the selected revision into `main`.
 2. Prepare a tag and draft release corresponding to the tested code; upload the four native packages and their `.sha256` files. Current development packages should be identified as a prerelease, without claiming stability.
-3. Make the repository public as decided by the maintainer and publish the release.
-4. Check the six URLs without authentication and verify hashes. Release uploads are independent of temporary Actions artifacts.
+3. Publish the preview on GitHub after maintainer approval.
+4. Check the eight links without authentication and verify hashes. Release uploads are independent of temporary Actions artifacts.
 5. Fill in `downloads.json` with the tag, release URL and actual asset filenames. Platforms without a package keep both fields `null`.
 6. Run `npm --prefix src/site ci` and `npm --prefix src/site run check`, commit the configuration and deploy the site.
 

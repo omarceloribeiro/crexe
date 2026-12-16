@@ -6,9 +6,9 @@ Um arquivo `.crexe` descreve a intenção de um aplicativo. A engine gera um pro
 
 Com **Gerar com CREXE**, o ponto de partida também pode ser um documento comum: selecione o arquivo e a engine gera ou reutiliza um leitor, que recebe esse documento ao abrir.
 
-**Primeira pré-release pública: [v1.0.0-preview.1](https://github.com/omarceloribeiro/crexe/releases/tag/v1.0.0-preview.1).** É uma prévia de desenvolvimento, não uma versão estável. O executor original está preservado na tag `baseline/pre-v1`. Veja o [plano](docs/PLANO_V1.md) e o [registro da implementação](docs/IMPLEMENTACAO_V1.md) para distinguir funcionalidades presentes de critérios pendentes.
+**[Prévia de desenvolvimento v1.0.0-preview.2](https://github.com/omarceloribeiro/crexe/releases/tag/v1.0.0-preview.2)**. O executor original está preservado na tag `baseline/pre-v1`. Veja o [plano](docs/PLANO_V1.md) e o [registro da implementação](docs/IMPLEMENTACAO_V1.md) para distinguir funcionalidades presentes de critérios pendentes.
 
-**Código em revisão** — [instalação, perfis, prompts e cache](docs/GUIA_PROXIMA_PREVIA.md). A próxima prévia prevê dois pacotes para Mac (Intel e Apple Silicon) e um para Linux x64 (GLIBC 2.35 ou superior). Os links públicos ainda correspondem à prévia anterior.
+Veja o [guia de instalação, perfis, prompts e cache](docs/GUIA_PROXIMA_PREVIA.md). No Mac, escolha o pacote para Apple Silicon ou Intel. O pacote Linux x64 requer GLIBC 2.35 ou superior.
 
 ## CREXP e CREXB
 
@@ -18,7 +18,7 @@ Consulte os guias de [CREXP](docs/publicacoes/crexp.md), [CREXB](docs/publicacoe
 
 ## Começar
 
-Baixe o pacote e o checksum SHA-256 para Windows/x86_64, macOS/Apple Silicon ou Linux/x86_64 na [pré-release](https://github.com/omarceloribeiro/crexe/releases/tag/v1.0.0-preview.1). Os pacotes incluem a engine, exemplos e configuração inicial; modelos e SDKs dos aplicativos gerados devem ser preparados separadamente. Leia as notas da versão antes de usar.
+Baixe o pacote e o checksum SHA-256 para Windows x64, macOS (Apple Silicon ou Intel) ou Linux x64 na [pré-release](https://github.com/omarceloribeiro/crexe/releases/tag/v1.0.0-preview.2). Os pacotes incluem a engine, exemplos e configuração inicial; modelos e SDKs dos aplicativos gerados devem ser preparados separadamente. Leia as notas da versão antes de usar.
 
 Com Rust/Cargo e as ferramentas nativas de compilação, na raiz:
 
